@@ -111,3 +111,13 @@ test("top clock and weather cards are taller with larger fonts, and every font u
   const used = new Set([...lua.matchAll(/\b(FONT_\d+)\b/g)].map((m) => m[1]));
   for (const name of used) assert.ok(declared.has(name), `${name} is used but not declared`);
 });
+
+test("state headline shrinks for long words so it never runs under the clock card", async () => {
+  const lua = await readFile("package/main.lua", "utf8");
+  // 设备实测：24 号 WORKING 127px、NEEDS USER 160px 超出 118px 可用宽度
+  assert.match(lua, /working = \{ FONT_20, 37 \}/);
+  assert.match(lua, /needs_user = \{ FONT_16, 39 \}/);
+  assert.match(lua, /set_width\(ui\.state_big, 118\)/);
+  assert.match(lua, /big_style and big_style\[1\] or FONT_24/);
+  assert.match(lua, /set_pos\(ui\.state_big, 8, big_style and big_style\[2\] or 34\)/);
+});

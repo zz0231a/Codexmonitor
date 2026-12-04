@@ -889,6 +889,14 @@ end
 -- 报告有白名单 agent 正在消耗 token（activeToolId），就显示 WORKING 并返回该工具 id；
 -- Codex 的 done / error 超过 30 分钟视为 idle。
 local STALE_FINISHED_S = 30 * 60
+
+-- 状态大字可用宽度 118px（x 8 到时钟卡 128 之间）。设备实测 24 号 WORKING 127px、NEEDS USER 160px
+-- 会被时钟卡盖住，20 号 WORKING 105px、16 号 NEEDS USER 108px 放得下；其余词 24 号不超过 107px。
+-- 小字号下移，保持与 24 号（y 34，高 27）同一中线。
+local STATE_BIG_STYLE = {
+  working = { FONT_20, 37 },
+  needs_user = { FONT_16, 39 },
+}
 local function display_status()
   local st = app.state
   if st.offline then return "offline", nil end
@@ -1445,6 +1453,13 @@ function CODEX_MONITOR_APP.render_overview()
   set_color(ui.codex_label, COLOR_DIM)
 
   -- 状态大字 + 副标题
+  local big_style = STATE_BIG_STYLE[status]
+  local big_font = big_style and big_style[1] or FONT_24
+  if ui.state_big_font ~= big_font then -- 每秒刷新，只在字号真变时改样式
+    set_font(ui.state_big, big_font)
+    ui.state_big_font = big_font
+  end
+  set_pos(ui.state_big, 8, big_style and big_style[2] or 34)
   set_text(ui.state_big, STATUS_LABEL[status] or "--")
   set_color(ui.state_big, accent)
   local active_text = active_tool ~= nil and (tool_label(active_tool) .. " active") or nil

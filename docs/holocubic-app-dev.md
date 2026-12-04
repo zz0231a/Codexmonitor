@@ -42,6 +42,7 @@ package/
   - 圆弧：有 `lv_arc_set_bg_angles`、`lv_arc_set_angles`、`lv_arc_set_mode`、`lv_arc_set_rotation`、`lv_arc_get_value`；**没有** `lv_arc_set_start_angle/end_angle` 与 `lv_arc_get_angle_start/end`。`LV_ARC_MODE_NORMAL = 0`、`SYMMETRICAL = 1`、`REVERSE = 2`。角度 0° 在 3 点钟方向、顺时针增加。
   - 文本对齐：`LV_TEXT_ALIGN_LEFT = 1`、`CENTER = 2`、`RIGHT = 3`。
   - 内置字体只有 `LV_FONT_MONTSERRAT_8/10/12/14/16/20/24/28`（18、22、26 及 30 以上均为 nil）；需要更大字号要用 `lv_font_load()` 加载字体文件。
+  - 文本宽度（`probe-text-width.lua`，固件没有 `lv_obj_update_layout`，需等一次刷新后在定时器里读 `lv_obj_get_width`）：`WORKING` 16/20/24 号为 85/105/127px，`NEEDS USER` 为 108/132/160px，`OFFLINE` 24 号 107px，`IDLE` / `DONE` / `ERROR` 24 号 57/76/87px。
   - 探测方法：把探测脚本临时传成应用的 `main.lua` 并重启应用，脚本用 `file.putcontents` 写 `probe.log`，电脑端经 `/api/system/fs/file` 读回，读完立即传回正式 `main.lua` 并删除 `probe.log`。
 - **网络**：`http.get/post/request`、`wifi`、`httpd`（设备起 HTTP 服务）、`websocket`、`mqtt`、`net`
 - **其他**：`sjson`（JSON）、`zlib`（gzip/crc32）、`time`、`sys`（亮度/CPU/RGB 灯）
