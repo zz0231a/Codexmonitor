@@ -40,7 +40,12 @@ export function normalizeUsageWindow(raw: unknown): UsageWindow | null {
   const duration = finiteNumber(value.windowDurationMins, value.window_minutes, value.window_duration_mins);
   const resets = finiteNumber(value.resetsAt, value.resets_at);
   if (used === undefined || used < 0 || used > 100) return null;
-  if (duration === undefined || duration <= 0) return null;
-  if (resets === undefined || resets < 0) return null;
-  return { remainingPercent: Math.max(0, Math.min(100, 100 - used)), windowDurationMins: duration, resetsAt: resets };
+  if (duration === undefined || duration < 1) return null;
+  // 重置时间为 0 或负数没有意义；小数向下取整而不是整条丢弃，设备端 sjson 只认整数
+  if (resets === undefined || resets <= 0) return null;
+  return {
+    remainingPercent: Math.max(0, Math.min(100, 100 - used)),
+    windowDurationMins: Math.floor(duration),
+    resetsAt: Math.floor(resets),
+  };
 }

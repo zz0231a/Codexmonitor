@@ -69,7 +69,10 @@ const DEFAULT_LABELS: Record<ActivityStage, string> = {
 };
 
 const PATH_PATTERN = /[A-Za-z]:[\\/][^"'\s，。；、]+|\/(?:home|Users|tmp|var|etc)\/[^"'\s，。；、]+/g;
-const SECRET_PATTERN = /\b(sk-[A-Za-z0-9_-]{6,}|api[_-]?key\s*[=:]\s*[^\s，。]+|token\s*[=:]\s*[^\s，。]+)/gi;
+// 密钥形态：sk- 前缀，或名字以 api_key / token / secret / password / passwd / pwd 结尾的赋值
+// （覆盖 access_token、refresh_token、client_secret、db_password 等）。值一直遮到空白或中文标点，
+// 不在 "." 处截断，否则 JWT 这类带点的令牌只会被遮掉第一段。
+const SECRET_PATTERN = /\b(sk-[A-Za-z0-9_-]{6,}|[A-Za-z0-9_-]*(?:api[_-]?key|token|secret|password|passwd|pwd)\s*[=:]\s*[^\s，。；,;]+)/gi;
 
 /** 生成设备端安全的短摘要：去掉路径与密钥形态内容、去掉非 ASCII、去换行、截断到 80 字符。固件字体无 CJK 字形。 */
 export function sanitizeLabel(raw: unknown): string {

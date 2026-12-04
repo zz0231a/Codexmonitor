@@ -121,3 +121,25 @@ test("sample app-server fixture produces a privacy-safe snapshot", async () => {
   assert.equal(serialized.includes("sk-ant"), false);
   assert.equal(serialized.includes("C:\\Users"), false);
 });
+
+test("redacts credential assignments beyond plain token= and api_key=", () => {
+  for (const raw of [
+    "access_token=abc123",
+    "refresh_token: r-xyz",
+    "password=hunter2",
+    "DB_PASSWORD=p@ss",
+    "secret: xyz",
+    "client_secret=cs_123",
+    "pwd=1234",
+  ]) {
+    assert.equal(sanitizeLabel(`run ${raw} now`), "run [secret] now", raw);
+  }
+  // JWT 这类带点的值整段遮掉，不只遮第一段
+  assert.equal(sanitizeLabel("token=eyJhbGci.eyJzdWIi.SflKxwRJ"), "[secret]");
+  // 原有规则不退化
+  assert.equal(sanitizeLabel("token=abc123xyz"), "[secret]");
+  assert.equal(sanitizeLabel("use sk-ant-abcdef123"), "use [secret]");
+  // 普通文字里出现这些词但不是赋值，不误伤
+  assert.equal(sanitizeLabel("rotate the secret store"), "rotate the secret store");
+  assert.equal(sanitizeLabel("token count updated"), "token count updated");
+});
