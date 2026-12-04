@@ -1622,17 +1622,35 @@ local function aq_active_tool_index()
   return nil
 end
 
--- 游速挂钩全机速率（像素/秒）。步长按真实经过的毫秒算，不假设定时器准时。
-local function aq_px_s()
-  local tm = app.state.token_monitor
-  local rate = (tm ~= nil and tm.rate_idle ~= true) and tm.rate or 0
-  if type(rate) ~= "number" then rate = 0 end
-  if rate > 6000 then rate = 6000 end
-  return 7 + rate / 6000 * 31
+-- 游速（像素/秒）：每条鱼按自己工具最近 5 分钟的 tokensPerMin（桥接提供）。实际速率从 0 到数百万/分，
+-- 按数量级分段插值：0 → 7，1k → 12，10k → 18，100k → 24，1M → 31，5M 及以上 → 38。
+-- 不用 math.log，免得固件数学库缺函数。旧桥接没有每工具速率时退回全机速率。
+local AQ_SPEED_STEPS = { { 0, 7 }, { 1000, 12 }, { 10000, 18 }, { 100000, 24 }, { 1000000, 31 }, { 5000000, 38 } }
+
+local function aq_rate_px_s(rate)
+  if type(rate) ~= "number" or rate <= 0 then return AQ_SPEED_STEPS[1][2] end
+  local prev = AQ_SPEED_STEPS[1]
+  for k = 2, #AQ_SPEED_STEPS do
+    local cur = AQ_SPEED_STEPS[k]
+    if rate < cur[1] then
+      return prev[2] + (rate - prev[1]) / (cur[1] - prev[1]) * (cur[2] - prev[2])
+    end
+    prev = cur
+  end
+  return prev[2]
 end
 
-local function aq_swim_step(dt_ms)
-  return aq_px_s() * dt_ms / 1000
+-- 步长按真实经过的毫秒算，不假设定时器准时。
+local function aq_px_s(i)
+  local tm = app.state.token_monitor
+  local tool = (tm ~= nil and i ~= nil) and tm.tools[i] or nil
+  local rate = tool ~= nil and tool.tokensPerMin or nil
+  if rate == nil then rate = (tm ~= nil and tm.rate_idle ~= true) and tm.rate or 0 end
+  return aq_rate_px_s(rate)
+end
+
+local function aq_swim_step(dt_ms, i)
+  return aq_px_s(i) * dt_ms / 1000
 end
 
 -- tmr.now 是微秒，约 71 分钟回绕。迟到的一拍最多补 48ms，避免卡顿后瞬移。
@@ -1840,12 +1858,12 @@ local function aq_refresh_motion()
   local status = display_status()
   local hero = aq_hero_index()
   local sleeping = dim or status == "idle" or status == "offline"
-  local spd_now = math.floor(aq_px_s() + 0.5)
   for i = 1, AQ_FISH_COUNT do
     local slotf = ui.aq_fish[i]
     if slotf ~= nil and st.token_monitor.tools[i] ~= nil then
       local f = aq_ensure_fish(i)
       local mode = aq_mode(i, status, dim, hero, sleeping)
+      local spd_now = math.floor(aq_px_s(i) + 0.5)
       if mode == "swim" and app.page_index == 2 then
         if f.spd == nil or math.abs(f.spd - spd_now) >= 3 then f.spd = spd_now end
         if aq_canvas_ok ~= nil and aq_canvas_ok() then
@@ -2014,7 +2032,7 @@ local function aq_tick()
       end
       if mode == "swim" and slotf.swim_key == nil then
         -- 固件没有 lv_anim 时，按真实间隔挪鱼身，游到缸边调头
-        local step = aq_swim_step(dt)
+        local step = aq_swim_step(dt, i)
         f.x = f.x + f.dir * step
         if f.x <= 8 then f.x = 8; f.dir = 1 end
         if f.x >= 312 - w then f.x = 312 - w; f.dir = -1 end
@@ -2288,7 +2306,8 @@ local function normalize_token_monitor(raw)
             window = trunc_label(item.window) or "--",
             fiveHourPercent = valid_number(item.fiveHourPercent, 0, 100),
             sevenDayPercent = valid_number(item.sevenDayPercent, 0, 100),
-            todayTokens = valid_number(item.todayTokens, 0), -- 桥接暂未输出，预留
+            todayTokens = valid_number(item.todayTokens, 0),
+            tokensPerMin = valid_number(item.tokensPerMin, 0), -- 最近 5 分钟平均，鱼速用
           })
         end
       end

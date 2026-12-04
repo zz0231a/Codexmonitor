@@ -8,6 +8,9 @@ const RATE_IDLE_AFTER_MS = 20_000;
 // Token Monitor 对 Claude 等工具的当日 token 是隔一阵批量刷新的，实测连续工作时两次刷新可隔 ~125 秒；
 // 保持 60 秒会让副屏在 WORKING / IDLE 间来回跳，故放宽到 3 分钟。
 const ACTIVE_TOOL_IDLE_AFTER_MS = 180_000;
+// 每工具速率（鱼速用）：当日 token 在最近 5 分钟内的增量 ÷ 固定 5 分钟。Token Monitor 批量刷新，
+// 窗口太短会忽快忽慢；分母固定，桥接刚启动、历史不足时只会偏低，不会冲出尖峰。
+const TOOL_RATE_WINDOW_MS = 5 * 60_000;
 const CLIENT_TO_LIMIT: Record<string, string> = {
   droid: "factory",
   micode: "mimo",
@@ -30,6 +33,8 @@ export interface TokenMonitorTool {
   fiveHourPercent: number | null;
   sevenDayPercent: number | null;
   todayTokens: number | null;
+  /** 最近 5 分钟平均每分钟 token（整数）；历史不足时偏低，没有增长为 0。 */
+  tokensPerMin: number | null;
 }
 
 export interface TokenMonitorSnapshot {
@@ -54,6 +59,8 @@ export interface TokenMonitorActivityState {
   todayByTool: Record<string, number>;
   activeToolId: string | null;
   activeAtMs: number | null;
+  /** 最近 TOOL_RATE_WINDOW_MS 内的采样（含窗口外最近一条作基准），按时间升序。 */
+  history?: { atMs: number; byTool: Record<string, number> }[];
 }
 
 export const EMPTY_TOKEN_MONITOR: TokenMonitorSnapshot = {
@@ -354,10 +361,30 @@ function nextActiveTool(
     }
   }
 
+  // 保留窗口内的采样，外加窗口外最近一条作为基准
+  const history = [...(previous?.history ?? []), { atMs: nowMs, byTool: current }];
+  while (history.length > 1 && history[1].atMs <= nowMs - TOOL_RATE_WINDOW_MS) history.shift();
+
   return {
     activeToolId,
-    state: { todayByTool: current, activeToolId, activeAtMs },
+    state: { todayByTool: current, activeToolId, activeAtMs, history },
   };
+}
+
+/** 某工具在速率窗口内的平均每分钟 token；跨日清零（当日值变小）时只算清零之后的增长。 */
+export function toolTokensPerMin(state: TokenMonitorActivityState | null, id: string): number | null {
+  const history = state?.history;
+  if (!history || history.length === 0) return null;
+  const latest = history[history.length - 1].byTool[id];
+  if (latest === undefined) return null;
+  let growth = 0;
+  for (let i = 1; i < history.length; i += 1) {
+    const before = history[i - 1].byTool[id];
+    const after = history[i].byTool[id];
+    if (before === undefined || after === undefined) continue;
+    if (after > before) growth += after - before;
+  }
+  return Math.round(growth / (TOOL_RATE_WINDOW_MS / 60_000));
 }
 
 export function projectTokenMonitor(
@@ -426,6 +453,10 @@ export function projectTokenMonitor(
     }
   }
 
+  // 活跃工具也只在上榜工具里挑，否则会指向屏幕上不存在的鱼
+  const activeCandidates = new Map([...todayClients].filter(([id]) => isAllowed(id)));
+  const activity = nextActiveTool(activityState, activeCandidates, nowMs);
+
   const tools: TokenMonitorTool[] = ranked.map(([id, _tokens], index) => {
     const limitId = CLIENT_TO_LIMIT[id] ?? id;
     const account = pickAccount(limitAccounts.get(limitId) ?? []);
@@ -438,16 +469,13 @@ export function projectTokenMonitor(
       fiveHourPercent: quotaPercent(account, isFiveHourWindow),
       sevenDayPercent: quotaPercent(account, isSevenDayWindow),
       todayTokens: todayClients.get(id) ?? null,
+      tokensPerMin: toolTokensPerMin(activity.state, id),
     };
   });
 
   const rate = today
     ? nextRate(rateState, today.tokens, nowMs)
     : { snapshot: { tokensPerMin: null, idle: true }, state: rateState };
-  // 活跃工具也只在上榜工具里挑，否则会指向屏幕上不存在的鱼
-  const activeCandidates = new Map([...todayClients].filter(([id]) => isAllowed(id)));
-  const activity = nextActiveTool(activityState, activeCandidates, nowMs);
-
   return {
     snapshot: {
       available: true,

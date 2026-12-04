@@ -220,3 +220,33 @@ test("empty include list means all tools", async () => {
   const empty = projectTokenMonitor(hub, null, NOW, null, null, []).snapshot;
   assert.deepEqual(empty.tools.map((t) => t.id), all.tools.map((t) => t.id));
 });
+
+test("each tool gets its own five-minute average rate for fish speed", async () => {
+  const hub = clone(await loadHub()) as {
+    devices: { aipc: { periods: { today: { totalTokens: number; clients: Record<string, number> } } } };
+  };
+  const clients = hub.devices.aipc.periods.today.clients;
+  const first = projectTokenMonitor(hub, { deviceId: "aipc" }, NOW);
+  const cursorOf = (r: typeof first) => r.snapshot.tools.find((t) => t.id === "cursor")?.tokensPerMin;
+  const codexOf = (r: typeof first) => r.snapshot.tools.find((t) => t.id === "codex")?.tokensPerMin;
+  assert.equal(cursorOf(first), 0);
+
+  // cursor 一次批量刷新 +50_000，codex 不动：各算各的，分母固定 5 分钟
+  clients.cursor += 50_000;
+  const second = projectTokenMonitor(hub, { deviceId: "aipc" }, NOW + 60_000, first.rateState, first.activityState);
+  assert.equal(cursorOf(second), 10_000);
+  assert.equal(codexOf(second), 0);
+
+  // 再过 4 分 59 秒仍在窗口内
+  const third = projectTokenMonitor(hub, { deviceId: "aipc" }, NOW + 359_000, second.rateState, second.activityState);
+  assert.equal(cursorOf(third), 10_000);
+
+  // 增长那一拍滑出 5 分钟窗口后回到 0
+  const fourth = projectTokenMonitor(hub, { deviceId: "aipc" }, NOW + 361_000, third.rateState, third.activityState);
+  assert.equal(cursorOf(fourth), 0);
+
+  // 跨日清零（当日值变小）不算负增长
+  clients.cursor = 10;
+  const fifth = projectTokenMonitor(hub, { deviceId: "aipc" }, NOW + 365_000, fourth.rateState, fourth.activityState);
+  assert.equal(cursorOf(fifth), 0);
+});

@@ -68,7 +68,7 @@ test("aquarium animation uses a smooth cadence only while page 2 is visible", as
 test("aquarium keeps fractional motion and image sources use the shared cache", async () => {
   const lua = await readFile("package/main.lua", "utf8");
   const stepBody = (lua.split(/local function\s+aq_swim_step\b/)[1] ?? "").split(/local function\s+\w+/)[0];
-  assert.match(stepBody, /aq_px_s\(\)\s*\*\s*dt_ms\s*\/\s*1000/);
+  assert.match(stepBody, /aq_px_s\(i\)\s*\*\s*dt_ms\s*\/\s*1000/);
   assert.doesNotMatch(stepBody, /math\.floor|math\.max/);
   assert.match(lua, /tmr\.now/);
   assert.match(lua, /if d > 48 then d = 48 end/);
@@ -134,8 +134,7 @@ test("fish turn around at tank edges and logo trails the tail", async () => {
   assert.match(lua, /fish_src\(i,\s*f\.tint,\s*f\.dead,\s*f\.dir\)/); // 游动中按朝向换图
   assert.match(lua, /slotf\.logo/); // 尾巴后的 logo 圆牌
   assert.match(lua, /tm_has_icon/);
-  assert.match(lua, /aq_swim_step/); // 游速挂钩全机速率
-  assert.match(lua, /rate\s*\/\s*6000\s*\*\s*31/);
+  assert.match(lua, /aq_swim_step\(dt, i\)/); // 每条鱼按自己工具的速率
   assert.match(lua, /aq_anim_x\(slotf\.img,\s*from,\s*to,\s*ms/); // 只动画鱼身
   assert.match(lua, /math\.floor\(x\s*\/\s*4\)\s*\*\s*4/); // logo 和百分比按 4px 跟随
   assert.match(lua, /make_float/);
@@ -149,4 +148,20 @@ test("the active ranked tool emits bubbles while needs-user keeps hero priority"
   assert.match(lua, /aq_active_tool_index/);
   assert.match(lua, /status\s*==\s*"needs_user"[\s\S]*?or\s+aq_active_tool_index\(\)/);
   assert.match(lua, /bubble_fish/);
+});
+
+test("each fish swims at its own tool rate on a stepped log scale", async () => {
+  const lua = await readFile("package/main.lua", "utf8");
+  assert.match(lua, /tokensPerMin = valid_number\(item\.tokensPerMin, 0\)/);
+  assert.match(lua, /AQ_SPEED_STEPS = \{ \{ 0, 7 \}, \{ 1000, 12 \}, \{ 10000, 18 \}, \{ 100000, 24 \}, \{ 1000000, 31 \}, \{ 5000000, 38 \} \}/);
+  const pxBody = (lua.split(/local function\s+aq_px_s\b/)[1] ?? "").split(/\nend\n/)[0];
+  assert.match(pxBody, /tm\.tools\[i\]/);
+  assert.match(pxBody, /tool\.tokensPerMin/);
+  // 旧桥接没有每工具速率时退回全机速率
+  assert.match(pxBody, /if rate == nil then rate = .*tm\.rate/);
+  const motion = (lua.split(/local function\s+aq_refresh_motion\b/)[1] ?? "").split(/\nend\n/)[0];
+  assert.match(motion, /local spd_now = math\.floor\(aq_px_s\(i\) \+ 0\.5\)/);
+  const mapBody = (lua.split(/local function\s+aq_rate_px_s\b/)[1] ?? "").split(/\nend\n/)[0];
+  assert.match(mapBody, /AQ_SPEED_STEPS/);
+  assert.doesNotMatch(mapBody, /math\.log/);
 });
