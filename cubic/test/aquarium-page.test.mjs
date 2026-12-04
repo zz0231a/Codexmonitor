@@ -2,11 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 
-test("aquarium page renders top-six tools as ranked fish with tier colors", async () => {
+test("aquarium page renders the four subscription agents as ranked fish with tier colors", async () => {
   const lua = await readFile("package/main.lua", "utf8");
   assert.match(lua, /function\s+CODEX_MONITOR_APP\.render_aquarium\b/);
-  assert.match(lua, /AQ_FISH_COUNT\s*=\s*6/);
-  assert.match(lua, /FISH_SIZE\s*=\s*\{\s*\{\s*56,\s*28\s*\},\s*\{\s*48,\s*24\s*\},\s*\{\s*38,\s*22\s*\},\s*\{\s*34,\s*16\s*\},\s*\{\s*30,\s*14\s*\},\s*\{\s*26,\s*12\s*\}\s*\}/);
+  assert.match(lua, /AQ_FISH_COUNT\s*=\s*4/);
+  assert.match(lua, /FISH_SIZE\s*=\s*\{\s*\{\s*56,\s*28\s*\},\s*\{\s*48,\s*24\s*\},\s*\{\s*38,\s*22\s*\},\s*\{\s*34,\s*16\s*\}\s*\}/);
+  // 泳道与沉底位各 4 个，数量与鱼数一致
+  const swim = lua.match(/local AQ_SWIM = \{([\s\S]*?)\n\}/)?.[1] ?? "";
+  assert.equal((swim.match(/\{ x = \d+, y = \d+ \}/g) || []).length, 4);
+  assert.match(lua, /local AQ_REST_X = \{ 12, 96, 181, 263 \}/);
+  assert.match(lua, /antigravity = "AG"/);
   assert.ok((lua.match(/for i = 1, AQ_FISH_COUNT do/g) || []).length >= 3);
   assert.match(lua, /function\s+fish_tint\b/);
   assert.match(lua, /remaining\s*>=\s*80\s+then\s+return\s+"green"/);

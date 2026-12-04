@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 test("token page ranks four dynamic slots and shows remaining reset windows", async () => {
   const lua = await readFile("package/main.lua", "utf8");
   assert.match(lua, /PAGE_COUNT\s*=\s*2/);
-  assert.match(lua, /TOOL_SLOTS\s*=\s*8/);
+  assert.match(lua, /TOOL_SLOTS\s*=\s*4/);
   assert.match(lua, /function\s+CODEX_MONITOR_APP\.render_tokens\b/);
   assert.match(lua, /token_monitor/);
   assert.match(lua, /remainingPercent/);
@@ -47,4 +47,30 @@ test("top label shows the highest-usage tool name and falls back to CODEX", asyn
   assert.match(lua, /set_text\(ui\.codex_label, top_tool\)/);
   assert.match(lua, /todayTokens/);
   assert.match(lua, /return "CODEX"/);
+});
+
+test("each tool ring is split into a 5H top half and a 7D bottom half", async () => {
+  const lua = await readFile("package/main.lua", "utf8");
+  // 上半 190→350 正向、下半 10→170 反向，两条弧都从 9 点钟方向起
+  assert.match(lua, /RING_H5_START, RING_H5_END = 190, 350/);
+  assert.match(lua, /RING_D7_START, RING_D7_END = 10, 170/);
+  assert.match(lua, /ARC_MODE_REVERSE = rawget\(_G, "LV_ARC_MODE_REVERSE"\)/);
+  assert.match(lua, /slot\.arc_h5 = make_arc\([^)]*RING_H5_START, RING_H5_END\)/);
+  assert.match(lua, /slot\.arc_d7 = make_arc\([^)]*RING_D7_START, RING_D7_END, ARC_MODE_REVERSE\)/);
+  assert.match(lua, /lv_arc_set_mode\(ref, mode\)/);
+  // 数据来源：上半 fiveHourPercent、下半 sevenDayPercent
+  assert.match(lua, /render_half_ring\(slot\.arc_h5, slot\.pct_h5, tool\.fiveHourPercent, dim\)/);
+  assert.match(lua, /render_half_ring\(slot\.arc_d7, slot\.pct_d7, tool\.sevenDayPercent, dim\)/);
+  // 旧的整圆单值不再用于第 1 页
+  assert.doesNotMatch(lua, /slot\.arc\b(?!_)/);
+  assert.doesNotMatch(lua, /slot\.pct\b(?!_)/);
+});
+
+test("ring percentages read as 5H/7D with a percent sign and dashes when missing", async () => {
+  const lua = await readFile("package/main.lua", "utf8");
+  assert.match(lua, /slot\.pct_h5 = make_pct_part\(x, 35, TEXT_ALIGN_RIGHT, "--"\)/);
+  assert.match(lua, /slot\.pct_slash = make_pct_part\(x \+ 35, 6, TEXT_ALIGN_CENTER, "\/"\)/);
+  assert.match(lua, /slot\.pct_d7 = make_pct_part\(x \+ 41, 35, TEXT_ALIGN_LEFT, "--"\)/);
+  assert.match(lua, /pct == nil and "--" or \(tostring\(math\.floor\(pct \+ 0\.5\)\) \.\. "%"\)/);
+  assert.match(lua, /local TEXT_ALIGN_LEFT = rawget\(_G, "LV_TEXT_ALIGN_LEFT"\)/);
 });

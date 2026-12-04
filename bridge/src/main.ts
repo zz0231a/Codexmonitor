@@ -20,6 +20,8 @@ export interface BridgeConfig extends ServerConfig {
   sessionsRoot?: string;
   tokenMonitorDir?: string;
   tokenMonitorPollMs?: number;
+  /** 副屏只显示这些工具（Token Monitor 的 client id）；空数组表示全部。 */
+  tokenMonitorTools?: string[];
 }
 
 const SESSION_REFRESH_MS = 15_000;
@@ -34,6 +36,8 @@ const DEFAULT_CONFIG: BridgeConfig = {
   jsonlPollIntervalMs: 1200,
   privacySalt: "codex-monitor",
   tokenMonitorPollMs: 5000,
+  // 只显示能读到订阅额度（5 小时 / 7 天窗口）的 agent
+  tokenMonitorTools: ["claude", "codex", "kimi", "antigravity"],
 };
 
 export interface RunningBridge {
@@ -159,6 +163,9 @@ export async function startBridge(options: {
   const tokenMonitor = createTokenMonitorReader({
     dir: config.tokenMonitorDir,
     now,
+    include: Array.isArray(config.tokenMonitorTools)
+      ? config.tokenMonitorTools.filter((id): id is string => typeof id === "string")
+      : null,
   });
   const pollTokenMonitor = () => {
     const snapshot = tokenMonitor.poll();

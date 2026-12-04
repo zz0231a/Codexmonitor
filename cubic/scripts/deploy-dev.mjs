@@ -2,13 +2,14 @@
 // 用法：
 //   node scripts/deploy-dev.mjs                      # 传改动文件并重启应用
 //   node scripts/deploy-dev.mjs --dry-run            # 只打印将要做的事
-//   node scripts/deploy-dev.mjs --force              # 全部重传（默认按文件大小跳过未改动文件）
+//   node scripts/deploy-dev.mjs --force              # 全部重传（默认跳过内容相同的文件）
 //   node scripts/deploy-dev.mjs --no-restart         # 只传文件，不重启应用
 //   node scripts/deploy-dev.mjs --device 192.168.1.x --app codex_monitor
 //
 // 依赖固件控制台接口（见 docs/holocubic-app-dev.md）：
 //   GET  /api/system/fs/list?path=...
 //   POST /api/system/fs/mkdir?path=...
+//   GET  /api/system/fs/file?path=...
 //   PUT  /api/system/fs/upload?path=...
 //   POST /api/system/exit
 //   POST /api/system/launch?id=...
@@ -90,6 +91,19 @@ async function collectRemote(dir) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/** 下载设备上的文件原始字节；失败返回 null（按“需要上传”处理）。 */
+async function readRemote(remotePath) {
+  try {
+    const res = await fetch(`${BASE}/api/system/fs/file?path=${encodeURIComponent(remotePath)}`, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
+    if (!res.ok) return null;
+    return Buffer.from(await res.arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   console.log(`设备：${BASE}  应用：${APP_ID}  目录：${REMOTE_DIR}`);
   if (DRY_RUN) console.log("（dry-run，只打印不执行）");
@@ -103,12 +117,17 @@ async function main() {
   const dirs = new Set(localFiles.map((f) => path.posix.dirname(`${REMOTE_DIR}/${f.rel}`)));
   const toUpload = [];
   let skipped = 0;
+  // 大小不同必然要传；大小相同时下载回来逐字节比对。只比大小会漏掉同长度的改动
+  // （例如 app.info 的 version 0.5.5 → 0.6.0）。整包比对约十几秒。
   for (const file of localFiles) {
     const remotePath = `${REMOTE_DIR}/${file.rel}`;
     const data = await readFile(file.full);
     if (!FORCE && remote.get(remotePath) === data.length) {
-      skipped += 1;
-      continue;
+      const remoteData = await readRemote(remotePath);
+      if (remoteData && remoteData.equals(data)) {
+        skipped += 1;
+        continue;
+      }
     }
     toUpload.push({ ...file, data, remotePath });
   }

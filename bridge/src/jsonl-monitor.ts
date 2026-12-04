@@ -19,6 +19,12 @@ const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
 /** 首行 session_meta 实测约 23–29KB（含系统指令），留足余量；超过即放弃，不影响状态。 */
 const MAX_HEAD_BYTES = 1024 * 1024;
 const HEAD_CHUNK_BYTES = 64 * 1024;
+/**
+ * 全量遍历会话目录的间隔。~/.codex/sessions 只增不减（本机 2026-12 已 700+ 文件），
+ * 每 1.2s 全量 stat 一次约 70–80ms 且随文件数线性增长。平时只看“当前文件 + 根目录 +
+ * 今天/昨天的日期目录”，全量遍历降到每分钟一次，用来发现被恢复（resume）的旧会话。
+ */
+const DEFAULT_FULL_SCAN_MS = 60_000;
 const ALLOWED_DURATIONS = new Set([300, 10080]);
 
 export interface JsonlMonitorOptions {
@@ -26,6 +32,7 @@ export interface JsonlMonitorOptions {
   salt: string;
   now?: () => number;
   maxBytes?: number;
+  fullScanIntervalMs?: number;
 }
 
 export interface JsonlMonitor {
@@ -74,12 +81,30 @@ async function listJsonlFiles(root: string): Promise<string[]> {
   return out;
 }
 
-async function newestJsonl(root: string): Promise<{ path: string; mtimeMs: number; size: number } | null> {
-  const files = await listJsonlFiles(root);
-  let best: { path: string; mtimeMs: number; size: number } | null = null;
+interface FileInfo {
+  path: string;
+  mtimeMs: number;
+  size: number;
+}
+
+/** 只列一层目录里的 .jsonl，目录不存在时返回空。 */
+async function listJsonlShallow(dir: string): Promise<string[]> {
+  try {
+    const entries = await readdir(dir, { withFileTypes: true });
+    return entries
+      .filter((entry) => entry.isFile() && entry.name.endsWith(".jsonl"))
+      .map((entry) => path.join(dir, entry.name));
+  } catch {
+    return [];
+  }
+}
+
+async function newestOf(files: Iterable<string>): Promise<FileInfo | null> {
+  let best: FileInfo | null = null;
   for (const file of files) {
     try {
       const info = await stat(file);
+      if (!info.isFile()) continue;
       if (!best || info.mtimeMs > best.mtimeMs) {
         best = { path: file, mtimeMs: info.mtimeMs, size: info.size };
       }
@@ -88,6 +113,24 @@ async function newestJsonl(root: string): Promise<{ path: string; mtimeMs: numbe
     }
   }
   return best;
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+/**
+ * Codex 会话按 YYYY/MM/DD 分目录（文件名为本地时间）。取今天、昨天的本地与 UTC 日期目录，
+ * 覆盖跨零点与时区差。
+ */
+function recentDateDirs(root: string, nowMs: number): string[] {
+  const dirs = new Set<string>();
+  for (const offset of [0, 1]) {
+    const d = new Date(nowMs - offset * 86_400_000);
+    dirs.add(path.join(root, String(d.getFullYear()), pad2(d.getMonth() + 1), pad2(d.getDate())));
+    dirs.add(path.join(root, String(d.getUTCFullYear()), pad2(d.getUTCMonth() + 1), pad2(d.getUTCDate())));
+  }
+  return [...dirs];
 }
 
 function parseTime(raw: unknown, fallback: number): number {
@@ -244,6 +287,9 @@ function splitLines(chunk: string, partial: string): { lines: string[]; partial:
 export function createJsonlMonitor(options: JsonlMonitorOptions): JsonlMonitor {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_BYTES;
   const now = options.now ?? (() => Date.now());
+  const fullScanIntervalMs = options.fullScanIntervalMs ?? DEFAULT_FULL_SCAN_MS;
+  let lastFullScanAt: number | null = null;
+  let fullScanBest: FileInfo | null = null;
   let cursor: Cursor | null = null;
   let current: string | null = null;
   // 会话信息按文件独立：切换文件时重置，避免把上一个文件的会话 ID / 项目带到新文件。
@@ -316,10 +362,26 @@ export function createJsonlMonitor(options: JsonlMonitorOptions): JsonlMonitor {
     return events;
   }
 
+  async function findNewest(): Promise<FileInfo | null> {
+    const clock = now();
+    if (lastFullScanAt === null || clock - lastFullScanAt >= fullScanIntervalMs || clock < lastFullScanAt) {
+      lastFullScanAt = clock;
+      fullScanBest = await newestOf(await listJsonlFiles(options.sessionsRoot));
+      return fullScanBest;
+    }
+    const candidates = new Set<string>(await listJsonlShallow(options.sessionsRoot));
+    for (const dir of recentDateDirs(options.sessionsRoot, clock)) {
+      for (const file of await listJsonlShallow(dir)) candidates.add(file);
+    }
+    if (cursor) candidates.add(cursor.path);
+    if (fullScanBest) candidates.add(fullScanBest.path);
+    return newestOf(candidates);
+  }
+
   return {
     async poll() {
       if (closed) return [];
-      const newest = await newestJsonl(options.sessionsRoot);
+      const newest = await findNewest();
       if (!newest) {
         cursor = null;
         current = null;

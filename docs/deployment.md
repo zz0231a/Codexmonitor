@@ -94,13 +94,19 @@ curl http://127.0.0.1:8973/api/v1/status
 
 在应用管理页填写已核实的 Windows 局域网 IPv4 与端口 `8973`，保存，测试 `/api/v1/health`，然后核对：
 
-- 第 1 页：working、needs_user、done、离线/恢复；8 个用量环与底部 `RATE / TODAY / 7D / ALL`，缺数据时为 `--`
-- 第 2 页：前六名的鱼随状态游动、沉底、贴玻璃或翻白肚；不自动轮播
+- 第 1 页：working、needs_user、done、离线/恢复；顶部时钟 / 天气卡完整不裁切；一行 4 个订阅制 agent 圆环，上半圆 5 小时、下半圆 7 天，环下 `5H%/7D%` 两段各自着色、缺数据为 `--`；底部 `RATE / TODAY / 7D / ALL`
+- 第 2 页：4 条鱼随状态游动、沉底、贴玻璃或翻白肚，交错时标签不压鱼；不自动轮播
 - LEFT / RIGHT / HOME
 - 320×240 下必要文字不被裁切；屏幕只出现 ASCII。中文标题被剥掉后显示 `[zh]`，天气城市显示 `--`
 - 连续 30 分钟无卡死
 
 开发期迭代（只改 Lua/网页/资源文件）不必走上面的安装流程，用 `cubic/scripts/deploy-dev.mjs` 直传改动文件并重启应用即可（支持 `--dry-run` / `--force` / `--no-restart`）。注意：直传会保留设备上的 `config.json`，这正是它相对控制台安装的优势。接口细节见 `docs/holocubic-app-dev.md`。
+
+脚本判断“未改动”的方式：大小不同直接上传；大小相同时下载设备副本逐字节比对，一致才跳过（整包比对约多 13 秒）。只比大小会漏掉等长改动，例如 `app.info` 的 `version = 0.5.5` → `0.6.0`。
+
+设备包里的 `.lua` / `.html` / `.info` 由仓库根 `.gitattributes` 固定为 LF 检出，保证从主目录或任一 worktree 部署的字节相同。若某个检出早于该规则，执行一次 `git checkout -- cubic/package` 刷新换行，再部署。
+
+2026-12-04 实测：直传更新 `app.info` 并重启应用后，固件应用列表（`/api/system/state` 的 `current_app.version`）仍显示旧版本，推测记录的是控制台安装时的元数据（未查到固件文档确认）。需要它正确显示时，走上面的控制台安装流程（会清掉设备 `config.json`，安装后要回写）。
 
 Bridge 源码改动后需重启本机 Bridge 进程，设备才会拿到新的 ASCII 摘要与按会话隔离的 Hook 窗口。
 

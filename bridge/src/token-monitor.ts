@@ -364,6 +364,8 @@ export function projectTokenMonitor(
   nowMs: number,
   rateState: TokenMonitorRateState | null = null,
   activityState: TokenMonitorActivityState | null = null,
+  /** 只上榜这些工具（id 小写）；为空或不传表示全部。底部 TODAY / 7D / ALL 与速率仍是全机合计。 */
+  include: readonly string[] | null = null,
 ): {
   snapshot: TokenMonitorSnapshot;
   rateState: TokenMonitorRateState | null;
@@ -402,7 +404,10 @@ export function projectTokenMonitor(
     );
   }
 
+  const allowed = include && include.length > 0 ? new Set(include.map((id) => id.toLowerCase())) : null;
+  const isAllowed = (id: string) => allowed === null || allowed.has(id);
   const ranked = [...allTimeClients.entries()]
+    .filter(([id]) => isAllowed(id))
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, TOP_N);
 
@@ -437,7 +442,9 @@ export function projectTokenMonitor(
   const rate = today
     ? nextRate(rateState, today.tokens, nowMs)
     : { snapshot: { tokensPerMin: null, idle: true }, state: rateState };
-  const activity = nextActiveTool(activityState, todayClients, nowMs);
+  // 活跃工具也只在上榜工具里挑，否则会指向屏幕上不存在的鱼
+  const activeCandidates = new Map([...todayClients].filter(([id]) => isAllowed(id)));
+  const activity = nextActiveTool(activityState, activeCandidates, nowMs);
 
   return {
     snapshot: {
@@ -467,6 +474,7 @@ function readJsonFile(filePath: string): unknown {
 export function createTokenMonitorReader(options: {
   dir?: string;
   now?: () => number;
+  include?: readonly string[] | null;
 } = {}) {
   const dir = options.dir ?? defaultTokenMonitorDir();
   const now = options.now ?? Date.now;
@@ -483,7 +491,7 @@ export function createTokenMonitorReader(options: {
         return EMPTY_TOKEN_MONITOR;
       }
       const settings = readJsonFile(path.join(dir, "settings.json"));
-      const projected = projectTokenMonitor(hub, settings, now(), rateState, activityState);
+      const projected = projectTokenMonitor(hub, settings, now(), rateState, activityState, options.include ?? null);
       rateState = projected.rateState;
       activityState = projected.activityState;
       return projected.snapshot;

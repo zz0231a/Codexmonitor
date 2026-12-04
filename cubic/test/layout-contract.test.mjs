@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 test("layout contract defines two pages with rotation", async () => {
   const lua = await readFile("package/main.lua", "utf8");
   assert.match(lua, /PAGE_COUNT\s*=\s*2/);
-  assert.match(lua, /TOOL_SLOTS\s*=\s*8/);
+  assert.match(lua, /TOOL_SLOTS\s*=\s*4/);
   assert.match(lua, /key\.HOME/);
 });
 
@@ -13,14 +13,16 @@ test("layout exposes the documented renderer entry points", async () => {
   const lua = await readFile("package/main.lua", "utf8");
   assert.match(lua, /function\s+CODEX_MONITOR_APP\.render_page\b/);
   assert.match(lua, /function\s+CODEX_MONITOR_APP\.render_overview\b/);
-  assert.match(lua, /function\s+CODEX_MONITOR_APP\.render_details\b/);
   assert.match(lua, /function\s+CODEX_MONITOR_APP\.render_tokens\b/);
+  // 已删除的空函数与未引用的图标表不应回来
+  assert.doesNotMatch(lua, /render_details|STAGE_ICON|STAGE_TONE|ICON_TONE/);
   assert.match(lua, /function\s+CODEX_MONITOR_APP\.switch_page\b/);
 });
 
-test("overview page shows eight token rings and degrades to dashes", async () => {
+test("overview page shows four subscription rings in one row and degrades to dashes", async () => {
   const lua = await readFile("package/main.lua", "utf8");
-  assert.match(lua, /TOOL_SLOTS\s*=\s*8/);
+  assert.match(lua, /TOOL_SLOTS\s*=\s*4/);
+  assert.match(lua, /local x = 8 \+ \(i - 1\) \* 76/);
   assert.match(lua, /tm_slots/);
   assert.match(lua, /"--"/);
 });
@@ -34,10 +36,12 @@ test("usage colors follow four remaining-percent tiers", async () => {
   assert.match(lua, /return\s+COLOR_ERR/);
 });
 
-test("tool icons shrink to 17px with circular corner clipping to avoid covering the ring", async () => {
+test("tool icons stay at native 20px inside the 40px ring with circular clipping", async () => {
   const lua = await readFile("package/main.lua", "utf8");
-  assert.match(lua, /make_img\(p1, x \+ 28, y \+ 8, 17, 17\)/);
-  assert.match(lua, /lv_img_set_zoom\(slot\.img, 218\)/);
+  assert.match(lua, /slot\.img = make_img\(p1, cx - 10, ring_y \+ 10, 20, 20\)/);
+  assert.match(lua, /slot\.arc_h5 = make_arc\(p1, cx - 20, ring_y, 40, 4,/);
+  assert.match(lua, /slot\.arc_d7 = make_arc\(p1, cx - 20, ring_y, 40, 4,/);
+  assert.doesNotMatch(lua, /lv_img_set_zoom\(slot\.img/);
   assert.match(lua, /lv_obj_set_style_clip_corner\(slot\.img, true/);
   assert.match(lua, /LV_RADIUS_CIRCLE/);
 });
@@ -93,4 +97,17 @@ test("device-facing status labels stay ASCII because firmware fonts have no CJK 
   assert.equal(/[\u4e00-\u9fff]/.test(labels), false);
   assert.equal(/[\u4e00-\u9fff]/.test(subs), false);
   assert.match(lua, /function\s+ascii_only\b/);
+});
+
+test("top clock and weather cards are taller with larger fonts, and every font used is declared", async () => {
+  const lua = await readFile("package/main.lua", "utf8");
+  assert.match(lua, /ui\.card_clock = make_panel\(p1, 128, 8, 100, 76, 7\)/);
+  assert.match(lua, /ui\.card_weather = make_panel\(p1, 234, 8, 78, 76, 7\)/);
+  assert.match(lua, /set_font\(ui\.clock_time, FONT_28\)/);
+  assert.match(lua, /set_font\(ui\.weather_temp, FONT_20\)/);
+  assert.match(lua, /ui\.tm_board = make_panel\(p1, 8, 120, 304, 86, 7\)/);
+  // 用到的 FONT_n 都必须声明过，否则读到 nil 全局、字号静默失效
+  const declared = new Set([...lua.matchAll(/^local (FONT_\d+) = /gm)].map((m) => m[1]));
+  const used = new Set([...lua.matchAll(/\b(FONT_\d+)\b/g)].map((m) => m[1]));
+  for (const name of used) assert.ok(declared.has(name), `${name} is used but not declared`);
 });
