@@ -375,8 +375,7 @@ function nextActiveTool(
 export function toolTokensPerMin(state: TokenMonitorActivityState | null, id: string): number | null {
   const history = state?.history;
   if (!history || history.length === 0) return null;
-  const latest = history[history.length - 1].byTool[id];
-  if (latest === undefined) return null;
+  // 当日还没用过的工具不在数据里：有采样历史时按 0 处理，否则设备会退回全机速率
   let growth = 0;
   for (let i = 1; i < history.length; i += 1) {
     const before = history[i - 1].byTool[id];

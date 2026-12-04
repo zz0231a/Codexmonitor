@@ -245,6 +245,11 @@ test("each tool gets its own five-minute average rate for fish speed", async () 
   const fourth = projectTokenMonitor(hub, { deviceId: "aipc" }, NOW + 361_000, third.rateState, third.activityState);
   assert.equal(cursorOf(fourth), 0);
 
+  // 当日没有用量、不在 today.clients 里的上榜工具速率为 0，而不是 null
+  const unused = fourth.snapshot.tools.find((t) => t.todayTokens === null);
+  if (unused) assert.equal(unused.tokensPerMin, 0);
+  assert.equal(projectTokenMonitor(hub, { deviceId: "aipc" }, NOW).snapshot.tools.every((t) => t.tokensPerMin === 0), true);
+
   // 跨日清零（当日值变小）不算负增长
   clients.cursor = 10;
   const fifth = projectTokenMonitor(hub, { deviceId: "aipc" }, NOW + 365_000, fourth.rateState, fourth.activityState);
