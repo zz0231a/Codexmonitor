@@ -28,6 +28,8 @@ npm run start -- --fixture test/fixtures/app-server-snapshot.json
 | `hookPort` | `8974` | Hook 接收口端口 |
 | `jsonlPollIntervalMs` | `1200` | JSONL 增量扫描间隔 |
 | `pollIntervalMs` | `5000` | fixture 模式快照轮询间隔 |
+| `tokenMonitorPollMs` | `5000` | Token Monitor 本地库读盘间隔 |
+| `tokenMonitorTools` | `["claude","codex","kimi","antigravity"]` | 副屏上榜的工具（Token Monitor client id）；空数组表示全部。只影响圆环与鱼，底部 TODAY / 7D / ALL 仍为全机合计 |
 
 示例配置把设备 `10.23.2.209` 列入白名单，并把设备 API 绑到 `0.0.0.0:8973`。Hook 入口始终只绑 `127.0.0.1:8974`。
 

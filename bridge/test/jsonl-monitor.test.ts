@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { copyFile, mkdtemp, writeFile, appendFile } from "node:fs/promises";
+import { copyFile, mkdtemp, writeFile, appendFile, mkdir, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -121,5 +121,61 @@ test("switching to a new file does not inherit the previous session identity", a
   assert.equal(monitor.currentFile(), b);
   assert.notEqual(events.at(-1)?.sessionKey, hashIdentifier("s", "session-a"));
   assert.equal(events.at(-1)?.project, "");
+  monitor.close();
+});
+
+function dateDir(root: string, ms: number): string {
+  const d = new Date(ms);
+  const p2 = (n: number) => String(n).padStart(2, "0");
+  return path.join(root, String(d.getFullYear()), p2(d.getMonth() + 1), p2(d.getDate()));
+}
+
+test("a new session in today's date directory is picked up without a full scan", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "codex-jsonl-dated-"));
+  let clock = Date.now();
+  const old = path.join(root, "2025", "01", "01");
+  await mkdir(old, { recursive: true });
+  await writeFile(path.join(old, "old.jsonl"), jsonl({ timestamp: "2025-01-01T00:00:00Z", type: "event_msg", payload: { type: "task_complete" } }));
+  const monitor = createJsonlMonitor({ sessionsRoot: root, salt: "s", now: () => clock, fullScanIntervalMs: 60_000 });
+  await monitor.poll();
+  assert.equal(monitor.currentFile(), path.join(old, "old.jsonl"));
+  const today = dateDir(root, clock);
+  await mkdir(today, { recursive: true });
+  const fresh = path.join(today, "fresh.jsonl");
+  await writeFile(fresh, jsonl({ timestamp: new Date(clock).toISOString(), type: "event_msg", payload: { type: "task_started" } }));
+  clock += 1_000;
+  const events = await monitor.poll();
+  assert.equal(monitor.currentFile(), fresh);
+  assert.equal(events.at(-1)?.status, "working");
+  monitor.close();
+});
+
+test("a resumed session in an old date directory is found by the periodic full scan", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "codex-jsonl-resume-"));
+  let clock = Date.now();
+  const oldDir = path.join(root, "2025", "01", "01");
+  const today = dateDir(root, clock);
+  await mkdir(oldDir, { recursive: true });
+  await mkdir(today, { recursive: true });
+  const resumed = path.join(oldDir, "resumed.jsonl");
+  const current = path.join(today, "current.jsonl");
+  await writeFile(resumed, jsonl({ timestamp: "2025-01-01T00:00:00Z", type: "event_msg", payload: { type: "task_complete" } }));
+  await writeFile(current, jsonl({ timestamp: new Date(clock).toISOString(), type: "event_msg", payload: { type: "task_complete" } }));
+  const t = clock / 1000;
+  await utimes(resumed, t - 3600, t - 3600);
+  await utimes(current, t - 60, t - 60);
+  const monitor = createJsonlMonitor({ sessionsRoot: root, salt: "s", now: () => clock, fullScanIntervalMs: 60_000 });
+  await monitor.poll();
+  assert.equal(monitor.currentFile(), current);
+  // 旧会话被恢复：写入旧日期目录里的文件
+  await appendFile(resumed, jsonl({ timestamp: new Date(clock).toISOString(), type: "event_msg", payload: { type: "task_started" } }));
+  await utimes(resumed, t, t);
+  clock += 5_000;
+  await monitor.poll();
+  assert.equal(monitor.currentFile(), current, "fast path only looks at recent directories");
+  clock += 60_000;
+  const events = await monitor.poll();
+  assert.equal(monitor.currentFile(), resumed);
+  assert.equal(events.at(-1)?.status, "working");
   monitor.close();
 });

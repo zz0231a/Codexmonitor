@@ -2,10 +2,10 @@
 
 把 Windows 上的 Codex CLI 实时状态与 Token Monitor 的多工具用量，经隐私过滤后以只读 HTTP JSON 推给 320×240 的 HoloCubic 副屏。
 
-屏幕共两页，左右键手动切换：
+屏幕共两页，左右键手动切换。只显示订阅制 agent，默认 Claude / Codex / Kimi / Antigravity，由 `bridge/config.json` 的 `tokenMonitorTools` 决定：
 
-- **第 1 页 用量驾驶舱**：Codex 运行状态、任务摘要、本地时钟与天气、8 个工具用量环（按额度余量四档配色）、底部 RATE / TODAY / 7D / ALL 汇总。
-- **第 2 页 Agent Tank 水族箱**：总用量前 6 名工具各一条鱼，working 时按 token 速率游动，idle / 离线沉底，等待输入时主角贴玻璃并提示 `NEED INPUT`。
+- **第 1 页 用量驾驶舱**：Codex 运行状态、任务摘要、加大的本地时钟与天气、一行 4 个订阅制 agent 用量环（上半圆 5 小时、下半圆 7 天，数字 `5H%/7D%`，按额度余量四档配色）、底部 RATE / TODAY / 7D / ALL 全机汇总。
+- **第 2 页 Agent Tank 水族箱**：每个订阅制 agent 一条鱼（共 4 条），working 时按 token 速率游动，idle / 离线沉底，等待输入时主角贴玻璃并提示 `NEED INPUT`。
 
 ## 架构
 

@@ -188,3 +188,35 @@ test("reader loads hub-devices.json from the given directory", async () => {
   assert.equal(snapshot.tools[0]?.id, "codex");
   assert.equal(snapshot.tools[0]?.remainingPercent, 82);
 });
+
+test("include list keeps only subscription tools but totals stay machine-wide", async () => {
+  const hub = await loadHub();
+  const all = projectTokenMonitor(hub, null, NOW).snapshot;
+  const only = projectTokenMonitor(hub, null, NOW, null, null, ["claude", "codex", "kimi", "antigravity"]).snapshot;
+  assert.deepEqual(only.tools.map((t) => t.id), ["codex", "kimi", "claude"]);
+  assert.deepEqual(only.tools.map((t) => t.rank), [1, 2, 3]);
+  assert.equal(only.tools.some((t) => ["cursor", "workbuddy", "grok", "dsh"].includes(t.id)), false);
+  // 底部合计与全机一致，不受白名单影响
+  assert.deepEqual(only.today, all.today);
+  assert.deepEqual(only.allTime, all.allTime);
+  assert.deepEqual(only.last7, all.last7);
+});
+
+test("active tool is chosen only among included tools", async () => {
+  const hub = await loadHub() as { devices: Record<string, { periods: { today: { clients: Record<string, number> } } }> };
+  const include = ["claude", "codex", "kimi", "antigravity"];
+  const first = projectTokenMonitor(hub, null, NOW, null, null, include);
+  const next = clone(hub);
+  const clients = next.devices.aipc.periods.today.clients;
+  clients.grok += 500_000; // 不在白名单里的工具增长最多
+  clients.codex += 1_000;
+  const second = projectTokenMonitor(next, null, NOW + 5_000, first.rateState, first.activityState, include);
+  assert.equal(second.snapshot.activeToolId, "codex");
+});
+
+test("empty include list means all tools", async () => {
+  const hub = await loadHub();
+  const all = projectTokenMonitor(hub, null, NOW).snapshot;
+  const empty = projectTokenMonitor(hub, null, NOW, null, null, []).snapshot;
+  assert.deepEqual(empty.tools.map((t) => t.id), all.tools.map((t) => t.id));
+});

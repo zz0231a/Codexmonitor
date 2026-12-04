@@ -1,0 +1,6 @@
+# 设备包里的文本文件一律以 LF 检出：
+# 不同检出（主目录 / worktree）在 core.autocrlf 下换行会不一致，导致部署到设备的字节随检出而变；
+# app.info 的 key = value 也不应带 \r。
+cubic/package/**/*.lua  text eol=lf
+cubic/package/**/*.html text eol=lf
+cubic/package/**/*.info text eol=lf

@@ -38,6 +38,11 @@ package/
 - **定时器**：`tmr.create()` → `timer:alarm(ms, tmr.ALARM_AUTO/ALARM_SINGLE, fn)` → `timer:stop()` → `timer:unregister()`
 - **文件**：`file.getcontents/putcontents/listdir/stat/open/mkdir/remove/rename`，路径显式写 `/sd/...`
 - **LVGL**：全局 `lv_*` 函数 + `LV_*` 常量：`lv_scr_act()`、`lv_obj_clean`、`lv_obj_create`、`lv_label_create`、`lv_img_create`/`lv_img_set_src`、`lv_canvas_create`、`lv_obj_set_style_*`、`lv_anim_t` + `lv_anim_start()`
+- **本机实测（v1.212，2026-12-04，`cubic/scripts/probe-arc.lua` / `probe-fonts.lua`）**：
+  - 圆弧：有 `lv_arc_set_bg_angles`、`lv_arc_set_angles`、`lv_arc_set_mode`、`lv_arc_set_rotation`、`lv_arc_get_value`；**没有** `lv_arc_set_start_angle/end_angle` 与 `lv_arc_get_angle_start/end`。`LV_ARC_MODE_NORMAL = 0`、`SYMMETRICAL = 1`、`REVERSE = 2`。角度 0° 在 3 点钟方向、顺时针增加。
+  - 文本对齐：`LV_TEXT_ALIGN_LEFT = 1`、`CENTER = 2`、`RIGHT = 3`。
+  - 内置字体只有 `LV_FONT_MONTSERRAT_8/10/12/14/16/20/24/28`（18、22、26 及 30 以上均为 nil）；需要更大字号要用 `lv_font_load()` 加载字体文件。
+  - 探测方法：把探测脚本临时传成应用的 `main.lua` 并重启应用，脚本用 `file.putcontents` 写 `probe.log`，电脑端经 `/api/system/fs/file` 读回，读完立即传回正式 `main.lua` 并删除 `probe.log`。
 - **网络**：`http.get/post/request`、`wifi`、`httpd`（设备起 HTTP 服务）、`websocket`、`mqtt`、`net`
 - **其他**：`sjson`（JSON）、`zlib`（gzip/crc32）、`time`、`sys`（亮度/CPU/RGB 灯）
 

@@ -5,5 +5,6 @@
   "hookHost": "127.0.0.1",
   "hookPort": 8974,
   "jsonlPollIntervalMs": 1200,
-  "tokenMonitorPollMs": 5000
+  "tokenMonitorPollMs": 5000,
+  "tokenMonitorTools": ["claude", "codex", "kimi", "antigravity"]
 }

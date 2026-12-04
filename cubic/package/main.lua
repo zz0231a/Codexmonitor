@@ -260,7 +260,7 @@ local request_weather -- 前向声明，实现在 HTTP 段（ascii_only 之后�
 -- ---------------------------------------------------------------------------
 
 local PAGE_COUNT = 2
-local TOOL_SLOTS = 8
+local TOOL_SLOTS = 4 -- 只放订阅制 agent（桥接 tokenMonitorTools 白名单）
 
 app.page_index = 1
 app.page_shown = false
@@ -288,7 +288,9 @@ local FONT_10 = rawget(_G, "LV_FONT_MONTSERRAT_10")
 local FONT_12 = rawget(_G, "LV_FONT_MONTSERRAT_12")
 local FONT_14 = rawget(_G, "LV_FONT_MONTSERRAT_14")
 local FONT_16 = rawget(_G, "LV_FONT_MONTSERRAT_16")
+local FONT_20 = rawget(_G, "LV_FONT_MONTSERRAT_20")
 local FONT_24 = rawget(_G, "LV_FONT_MONTSERRAT_24")
+local FONT_28 = rawget(_G, "LV_FONT_MONTSERRAT_28")
 
 local STATUS_LABEL = {
   idle = "IDLE",
@@ -344,26 +346,6 @@ local TOOL_LABEL = {
   unsloth = "UNSLT",
 }
 
--- 活动图标：stage -> ASCII 字母（固件字体无图形字形）
-local STAGE_ICON = {
-  tool = "$", analysis = ">", reading = "R", responding = "~",
-  done = "+", error = "!", needs_user = "?", processing = "*",
-}
-
-local STAGE_TONE = {
-  tool = "green", done = "green", processing = "green",
-  analysis = "blue", reading = "blue", responding = "blue",
-  needs_user = "amber", error = "red",
-}
-
--- 图标方块底色（暗色调）与字母色（亮色）
-local ICON_TONE = {
-  green = { bg = 0x14301F, fg = 0x4ADE80 },
-  blue = { bg = 0x16202F, fg = 0x60A5FA },
-  amber = { bg = 0x2E2408, fg = 0xFACC15 },
-  red = { bg = 0x301514, fg = 0xF87171 },
-}
-
 local function ui_color(hex)
   if lv_color_hex then return lv_color_hex(hex) end
   if lv and lv.color_hex then return lv.color_hex(hex) end
@@ -412,6 +394,7 @@ local function set_letter_space(ref, px)
   end)
 end
 
+local TEXT_ALIGN_LEFT = rawget(_G, "LV_TEXT_ALIGN_LEFT")
 local TEXT_ALIGN_RIGHT = rawget(_G, "LV_TEXT_ALIGN_RIGHT")
 local TEXT_ALIGN_CENTER = rawget(_G, "LV_TEXT_ALIGN_CENTER")
 
@@ -603,8 +586,17 @@ local function make_float(parent, w, h)
   return ref
 end
 
--- CTX 环形仪表：360° 暗淡轨道 + 状态色指示弧，去掉 knob；失败返回 nil 走文本降级
-local function make_arc(parent, x, y, size, width)
+-- 第 1 页工具环拆成上下两个半圆：上半 5 小时、下半 7 天。
+-- LVGL 角度 0° 在 3 点钟方向、顺时针增加；两端各留 10° 缝让上下半圆分开。
+-- 上半 190→350 正向填充、下半 10→170 反向填充，两条弧都从左侧（9 点钟）起向右长。
+-- 固件 1.212 实测有 lv_arc_set_mode，LV_ARC_MODE_REVERSE = 2。
+local RING_H5_START, RING_H5_END = 190, 350
+local RING_D7_START, RING_D7_END = 10, 170
+local ARC_MODE_REVERSE = rawget(_G, "LV_ARC_MODE_REVERSE")
+
+-- 环形仪表：暗淡轨道 + 状态色指示弧，去掉 knob；失败返回 nil 走文本降级。
+-- bg_start / bg_end 默认 0 / 360 整圆；mode 传 ARC_MODE_REVERSE 时从 bg_end 一端开始填充。
+local function make_arc(parent, x, y, size, width, bg_start, bg_end, mode)
   local ref = nil
   local ok = pcall(function()
     if lv_arc_create then ref = lv_arc_create(parent)
@@ -616,8 +608,13 @@ local function make_arc(parent, x, y, size, width)
     elseif lv then lv.obj_set_size(ref, size, size) end
     if lv_arc_set_range then lv_arc_set_range(ref, 0, 100)
     elseif lv and lv.arc_set_range then lv.arc_set_range(ref, 0, 100) end
-    if lv_arc_set_bg_angles then lv_arc_set_bg_angles(ref, 0, 360)
-    elseif lv and lv.arc_set_bg_angles then lv.arc_set_bg_angles(ref, 0, 360) end
+    local a0, a1 = bg_start or 0, bg_end or 360
+    if lv_arc_set_bg_angles then lv_arc_set_bg_angles(ref, a0, a1)
+    elseif lv and lv.arc_set_bg_angles then lv.arc_set_bg_angles(ref, a0, a1) end
+    if mode ~= nil then
+      if lv_arc_set_mode then lv_arc_set_mode(ref, mode)
+      elseif lv and lv.arc_set_mode then lv.arc_set_mode(ref, mode) end
+    end
     local arc_w = width or 4
     if lv_obj_set_style_arc_width then
       lv_obj_set_style_arc_width(ref, arc_w, MAIN_STYLE)
@@ -802,12 +799,12 @@ end
 -- 演绎全局状态：working 游动 / needs_user 贴玻璃吐泡 / error 翻白肚 / idle 沉底。
 -- ---------------------------------------------------------------------------
 
-local AQ_FISH_COUNT = 6
+local AQ_FISH_COUNT = 4 -- 与第 1 页一致，只放订阅制 agent
 local AQ_LOGO_SIZE = 17
 -- 鱼、水草、虾、气泡、logo 和百分比画进一块不透明画布，一帧只刷这一块。
 -- 分开移动透明 PNG 时，LVGL 会把多块脏区并成大半个鱼缸，每帧重解码、重混合。
 -- 画布创建失败时才退回：只动画鱼身，logo 和百分比按 4px 一档跟着走。
-local FISH_SIZE = { { 56, 28 }, { 48, 24 }, { 38, 22 }, { 34, 16 }, { 30, 14 }, { 26, 12 } }
+local FISH_SIZE = { { 56, 28 }, { 48, 24 }, { 38, 22 }, { 34, 16 } }
 local AQ_TANK_TOP = 30      -- HUD 之下
 local AQ_BED_Y = 186        -- 缸底沙床上沿
 local AQ_CANVAS_Y = 28      -- 画布上沿，避开 HUD，下沿接到 y=208 的底栏
@@ -816,20 +813,20 @@ local AQ_TICK_MS = 40       -- 画布约 115KB，40ms 一帧比追不上一拍�
 local aq_canvas_ok
 local aq_paint
 
--- 工作态起始摆位（错开层次，避免标签互叠）
+-- 工作态泳道：4 条鱼均分缸体。每条泳道 = 上一条鱼底 + 12px（头顶标签高 11px），
+-- 交错穿行时标签不压上一条鱼：44–72、84–108、120–142、154–170，缸底沙床 186。
 local AQ_SWIM = {
-  { x = 36, y = 50 },
-  { x = 168, y = 76 },
-  { x = 210, y = 102 },
-  { x = 92, y = 128 },
-  { x = 250, y = 150 },
-  { x = 24, y = 172 },
+  { x = 30, y = 44 },
+  { x = 200, y = 84 },
+  { x = 90, y = 120 },
+  { x = 230, y = 154 },
 }
-local AQ_REST_X = { 8, 64, 120, 176, 232, 282 } -- idle 沉底位
+-- idle 沉底位：鱼心落在 40 / 120 / 200 / 280，64px 宽的标签互不重叠
+local AQ_REST_X = { 12, 96, 181, 263 }
 
 -- 鱼头顶双字母标签（固件仅 ASCII）；缺席时取工具短名前两位
 local AQ_TAG = {
-  claude = "CL", codex = "CX", cursor = "CR", kimi = "KM", grok = "GK",
+  claude = "CL", codex = "CX", cursor = "CR", kimi = "KM", grok = "GK", antigravity = "AG",
   dsh = "DS", deepseek = "DS", workbuddy = "WB", hermes = "HR", opencode = "OC",
 }
 
@@ -992,77 +989,76 @@ local function build_ui()
   set_font(ui.codex_label, FONT_10)
   set_letter_space(ui.codex_label, 2)
 
-  ui.card_weather = make_panel(p1, 234, 8, 78, 58, 7)
-  ui.weather_city = make_label(p1, 242, 13, "--")
-  set_font(ui.weather_city, FONT_8)
+  -- 顶部卡片高 76（y 8–84）。固件内置字号实测最大 28（另有 8/10/12/14/16/20/24）。
+  ui.card_weather = make_panel(p1, 234, 8, 78, 76, 7)
+  ui.weather_city = make_label(p1, 242, 14, "--")
+  set_font(ui.weather_city, FONT_10)
   set_width(ui.weather_city, 62)
   set_align(ui.weather_city, TEXT_ALIGN_RIGHT)
-  ui.weather_temp = make_label(p1, 242, 24, "--")
-  set_font(ui.weather_temp, FONT_16)
+  set_clip(ui.weather_city)
+  ui.weather_temp = make_label(p1, 242, 33, "--")
+  set_font(ui.weather_temp, FONT_20)
   set_width(ui.weather_temp, 62)
   set_align(ui.weather_temp, TEXT_ALIGN_RIGHT)
-  ui.weather_note = make_label(p1, 242, 47, "--")
-  set_font(ui.weather_note, FONT_8)
+  ui.weather_note = make_label(p1, 242, 64, "--")
+  set_font(ui.weather_note, FONT_10)
   set_width(ui.weather_note, 62)
   set_align(ui.weather_note, TEXT_ALIGN_RIGHT)
+  set_clip(ui.weather_note)
 
-  -- 状态大字 + dim 副标题（宽度避开中间时钟卡）
-  ui.state_big = make_label(p1, 8, 26, "--")
+  -- 状态大字 + dim 副标题（宽度避开中间时钟卡），随顶部卡片加高下移居中
+  ui.state_big = make_label(p1, 8, 34, "--")
   set_font(ui.state_big, FONT_24)
   set_width(ui.state_big, 118)
   set_clip(ui.state_big)
-  ui.state_sub = make_label(p1, 8, 56, "--")
+  ui.state_sub = make_label(p1, 8, 66, "--")
   set_font(ui.state_sub, FONT_10)
   set_width(ui.state_sub, 118)
   set_clip(ui.state_sub)
 
   -- 顶部中间：本地日期 / 时间 / 星期（ASCII，与天气卡等高）
-  ui.card_clock = make_panel(p1, 128, 8, 100, 58, 7)
-  ui.clock_dow = make_label(p1, 132, 13, "---")
-  set_font(ui.clock_dow, FONT_8)
+  ui.card_clock = make_panel(p1, 128, 8, 100, 76, 7)
+  ui.clock_dow = make_label(p1, 132, 14, "---")
+  set_font(ui.clock_dow, FONT_10)
   set_width(ui.clock_dow, 92)
   set_align(ui.clock_dow, TEXT_ALIGN_CENTER)
-  ui.clock_time = make_label(p1, 132, 22, "--:--")
-  set_font(ui.clock_time, FONT_24)
+  ui.clock_time = make_label(p1, 132, 29, "--:--")
+  set_font(ui.clock_time, FONT_28)
   set_width(ui.clock_time, 92)
   set_align(ui.clock_time, TEXT_ALIGN_CENTER)
-  ui.clock_date = make_label(p1, 132, 48, "--")
-  set_font(ui.clock_date, FONT_8)
+  ui.clock_date = make_label(p1, 132, 64, "--")
+  set_font(ui.clock_date, FONT_10)
   set_width(ui.clock_date, 92)
   set_align(ui.clock_date, TEXT_ALIGN_CENTER)
 
   -- 任务卡片：左侧圆角色条 + 标题
-  ui.card_task = make_panel(p1, 8, 72, 304, 26, 7)
-  ui.task_ticon = make_panel(p1, 16, 78, 4, 14, 2, 0)
-  ui.task_title = make_label(p1, 28, 78, "--")
+  ui.card_task = make_panel(p1, 8, 90, 304, 26, 7)
+  ui.task_ticon = make_panel(p1, 16, 96, 4, 14, 2, 0)
+  ui.task_title = make_label(p1, 28, 96, "--")
   set_font(ui.task_title, FONT_12)
   set_width(ui.task_title, 276)
   set_clip(ui.task_title)
 
-  -- 中部：总用量前八，两行四列小圆环
-  ui.tm_board = make_panel(p1, 8, 102, 304, 104, 7)
+  -- 中部：订阅制 agent（桥接白名单，默认 4 个）单行四列大圆环。
+  -- 每格宽 76、格心 cx = x + 38；圆环 40px、线宽 4，内半径 16，20px 图标 1:1 原尺寸不缩放，
+  -- 方形四角到圆心约 14.1px，仍在弧内。纵向：板 120–206，环 126–166，百分比 170，名称 186。
+  ui.tm_board = make_panel(p1, 8, 120, 304, 86, 7)
   ui.tm_slots = {}
   for i = 1, TOOL_SLOTS do
-    local col = (i - 1) % 4
-    local row = math.floor((i - 1) / 4)
-    local x = 8 + col * 76
-    local y = 102 + row * 52
+    local x = 8 + (i - 1) * 76
+    local cx = x + 38
+    local ring_y = 126
     local slot = {}
-    slot.arc = make_arc(p1, x + 22, y + 2, 30, 3)
-    slot.letter = make_label(p1, x + 22, y + 9, "-")
-    set_font(slot.letter, FONT_12)
-    set_width(slot.letter, 30)
+    slot.arc_h5 = make_arc(p1, cx - 20, ring_y, 40, 4, RING_H5_START, RING_H5_END)
+    slot.arc_d7 = make_arc(p1, cx - 20, ring_y, 40, 4, RING_D7_START, RING_D7_END, ARC_MODE_REVERSE)
+    slot.letter = make_label(p1, cx - 20, ring_y + 11, "-")
+    set_font(slot.letter, FONT_16)
+    set_width(slot.letter, 40)
     set_align(slot.letter, TEXT_ALIGN_CENTER)
-    -- 图标再收至 17px 并做圆形裁切：19px 方形四角半径约 13.4px 超过圆环内半径 12px 会压弧。
-    -- LVGL auto_size 锚左上角，左上角取 (x+28, y+8) 使视觉圆心保持 (x+37, y+17)（偏差 <1px）
-    slot.img = make_img(p1, x + 28, y + 8, 17, 17)
-    -- 20px 源图缩到 17px：LVGL zoom 256=1:1，17/20*256=218
+    -- 图标左上角 (cx-10, ring_y+10)，圆心与环心重合
+    slot.img = make_img(p1, cx - 10, ring_y + 10, 20, 20)
     if slot.img ~= nil then
-      pcall(function()
-        if lv_img_set_zoom then lv_img_set_zoom(slot.img, 218)
-        elseif lv and lv.img_set_zoom then lv.img_set_zoom(slot.img, 218) end
-      end)
-      -- 圆形裁切四角（固件缺 API 时 17px 方形四角半径 12.02 也已在弧内）
+      -- 圆形裁切四角
       pcall(function()
         local circle = rawget(_G, "LV_RADIUS_CIRCLE") or 0x7FFF
         if lv_obj_set_style_radius then lv_obj_set_style_radius(slot.img, circle, MAIN_STYLE)
@@ -1071,12 +1067,19 @@ local function build_ui()
         elseif lv and lv.obj_set_style_clip_corner then lv.obj_set_style_clip_corner(slot.img, true, 0) end
       end)
     end
-    slot.pct = make_label(p1, x, y + 32, "--")
-    set_font(slot.pct, FONT_8)
-    set_width(slot.pct, 76)
-    set_align(slot.pct, TEXT_ALIGN_CENTER)
-    slot.name = make_label(p1, x, y + 42, "--")
-    set_font(slot.name, FONT_8)
+    -- “5小时/周”两段百分比：以格心 cx 处的“/”为界，左段右对齐、右段左对齐，各自按档位着色
+    local function make_pct_part(px, w, align, text)
+      local ref = make_label(p1, px, ring_y + 44, text)
+      set_font(ref, FONT_12)
+      set_width(ref, w)
+      set_align(ref, align)
+      return ref
+    end
+    slot.pct_h5 = make_pct_part(x, 35, TEXT_ALIGN_RIGHT, "--")
+    slot.pct_slash = make_pct_part(x + 35, 6, TEXT_ALIGN_CENTER, "/")
+    slot.pct_d7 = make_pct_part(x + 41, 35, TEXT_ALIGN_LEFT, "--")
+    slot.name = make_label(p1, x, ring_y + 60, "--")
+    set_font(slot.name, FONT_10)
     set_width(slot.name, 76)
     set_align(slot.name, TEXT_ALIGN_CENTER)
     ui.tm_slots[i] = slot
@@ -1483,7 +1486,15 @@ function CODEX_MONITOR_APP.render_clock()
   set_color(ui.aq_clock, COLOR_DIM)
 end
 
-function CODEX_MONITOR_APP.render_details()
+-- 半圆环 + 对应百分比文字：pct 为剩余百分比（0-100）或 nil；离线时整体降为灰色
+local function render_half_ring(arc, label, pct, dim)
+  local accent = pct == nil and COLOR_DIM or (dim and COLOR_OFFLINE or usage_color(pct))
+  if arc ~= nil then
+    arc_set_value(arc, pct == nil and 0 or math.floor(pct + 0.5))
+    set_arc_color(arc, pct == nil and COLOR_TRACK or accent)
+  end
+  set_text(label, pct == nil and "--" or (tostring(math.floor(pct + 0.5)) .. "%"))
+  set_color(label, accent)
 end
 
 function CODEX_MONITOR_APP.render_tokens()
@@ -1495,25 +1506,20 @@ function CODEX_MONITOR_APP.render_tokens()
     local slot = ui.tm_slots[i]
     local tool = tm.tools[i]
     if tool == nil then
-      if slot.arc ~= nil then
-        arc_set_value(slot.arc, 0)
-        set_arc_color(slot.arc, COLOR_TRACK)
-      end
+      render_half_ring(slot.arc_h5, slot.pct_h5, nil, dim)
+      render_half_ring(slot.arc_d7, slot.pct_d7, nil, dim)
+      set_color(slot.pct_slash, COLOR_DIM)
       set_text(slot.letter, "-")
       set_color(slot.letter, COLOR_DIM)
       set_visible(slot.letter, true)
       if slot.img ~= nil then set_visible(slot.img, false) end
-      set_text(slot.pct, "--")
-      set_color(slot.pct, COLOR_DIM)
       set_text(slot.name, "--")
       set_color(slot.name, COLOR_DIM)
     else
-      local remaining = tool.remainingPercent
-      local accent = remaining == nil and COLOR_DIM or (dim and COLOR_OFFLINE or usage_color(remaining))
-      if slot.arc ~= nil then
-        arc_set_value(slot.arc, remaining or 0)
-        set_arc_color(slot.arc, remaining == nil and COLOR_TRACK or accent)
-      end
+      -- 上半圆 5 小时、下半圆 7 天，均为剩余百分比；缺哪档哪半边为暗轨道 + “--”
+      render_half_ring(slot.arc_h5, slot.pct_h5, tool.fiveHourPercent, dim)
+      render_half_ring(slot.arc_d7, slot.pct_d7, tool.sevenDayPercent, dim)
+      set_color(slot.pct_slash, dim and COLOR_OFFLINE or COLOR_DIM)
       local name = tool_label(tool.id)
       local shown_img = false
       local has_icon = tm_has_icon(tool.id)
@@ -1528,13 +1534,6 @@ function CODEX_MONITOR_APP.render_tokens()
         set_visible(slot.letter, true)
         set_text(slot.letter, name:sub(1, 1))
         set_color(slot.letter, COLOR_BRIGHT)
-      end
-      if remaining == nil then
-        set_text(slot.pct, "--")
-        set_color(slot.pct, COLOR_DIM)
-      else
-        set_text(slot.pct, tostring(remaining) .. "%")
-        set_color(slot.pct, accent)
       end
       set_text(slot.name, name)
       set_color(slot.name, COLOR_DIM)
