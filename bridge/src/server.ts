@@ -52,6 +52,7 @@ function publicTokenMonitor(snapshot: TokenMonitorSnapshot | null) {
       fiveHourPercent: tool.fiveHourPercent,
       sevenDayPercent: tool.sevenDayPercent,
       todayTokens: publicCount(tool.todayTokens),
+      tokensPerMin: publicCount(tool.tokensPerMin),
     })),
     rate: {
       tokensPerMin: value.rate.tokensPerMin,
