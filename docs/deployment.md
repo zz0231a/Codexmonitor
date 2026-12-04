@@ -1,6 +1,6 @@
 # Codex Monitor 部署说明
 
-本阶段把 Windows Bridge 接到 Codex Hook + session JSONL，并把 `codex_monitor` 打成 Cubic 控制台可安装的本地应用包。默认不改防火墙、不改 Codex 配置、不上传设备；这些步骤必须在动作发生时单独确认。
+从源码到副屏运行的完整步骤。程序本身不改防火墙；Hook 安装、开机自启和设备上传都会改动本机或设备，每步前先确认。
 
 ## 1. 本地构建与测试
 
@@ -90,12 +90,10 @@ curl http://127.0.0.1:8973/api/v1/status
 4. 安装会清掉应用目录里的 `config.json`。若设备上已有主机配置，安装后立即回写，例如 `{"host":"<本机局域网 IPv4>","port":8973}`；
 5. `POST /api/system/launch?id=codex_monitor` 打开或重载应用。
 
-当前本机以太网地址为 `10.23.2.0`（`/16` 下的合法主机地址，不是网段号）。管理页已按此填写过的，回写时保持原值。
-
 在应用管理页填写已核实的 Windows 局域网 IPv4 与端口 `8973`，保存，测试 `/api/v1/health`，然后核对：
 
-- 第 1 页：working、needs_user、done、离线/恢复；顶部时钟 / 天气卡完整不裁切；一行 4 个订阅制 agent 圆环，上半圆 5 小时、下半圆 7 天，环下 `5H%/7D%` 两段各自着色、缺数据为 `--`；底部 `RATE / TODAY / 7D / ALL`
-- 第 2 页：4 条鱼随状态游动、沉底、贴玻璃或翻白肚，交错时标签不压鱼；不自动轮播
+- 第 1 页：working、needs_user、done、离线/恢复；其他 agent 工作时显示 `WORKING · <agent> active`，状态大字不被时钟卡遮挡；顶部时钟 / 天气卡完整不裁切；一行 4 个订阅制 agent 圆环，上半圆 5 小时、下半圆 7 天，环下 `5H%/7D%` 两段各自着色、缺数据为 `--`；底部 `RATE / TODAY / 7D / ALL`
+- 第 2 页：4 条鱼随状态游动、沉底、贴玻璃或翻白肚，各自按 agent 用量快慢游动，交错时标签不压鱼；不自动轮播
 - LEFT / RIGHT / HOME
 - 320×240 下必要文字不被裁切；屏幕只出现 ASCII。中文标题被剥掉后显示 `[zh]`，天气城市显示 `--`
 - 连续 30 分钟无卡死
@@ -108,7 +106,9 @@ curl http://127.0.0.1:8973/api/v1/status
 
 2026-12-04 实测：直传更新 `app.info` 并重启应用后，固件应用列表（`/api/system/state` 的 `current_app.version`）仍显示旧版本，推测记录的是控制台安装时的元数据（未查到固件文档确认）。需要它正确显示时，走上面的控制台安装流程（会清掉设备 `config.json`，安装后要回写）。
 
-Bridge 源码改动后需重启本机 Bridge 进程，设备才会拿到新的 ASCII 摘要与按会话隔离的 Hook 窗口。
+Bridge 源码改动后需重启本机 Bridge 进程（先结束旧的 node 进程，再运行 `bridge\scripts\start-bridge.ps1`；它检测到已在监听时不会重复启动）。
+
+`deploy-dev.mjs` 只上传新增或改动的文件，不会删除设备上已从包里移除的文件。从包里删掉素材后，用设备控制台的 `DELETE /api/system/fs/remove?path=...` 或 DevTools 文件管理清掉设备上的旧文件。
 
 不要把该应用设为开机自启动，除非另外确认。
 

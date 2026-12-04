@@ -1,11 +1,11 @@
-# 生成 Agent Tank 鱼形素材：6 个体型（按用量排名）x 5 个余额档颜色 x 3 种姿态。
+# 生成 Agent Tank 鱼形素材：4 个体型（按用量排名，对应 main.lua FISH_SIZE）x 5 个余额档颜色 x 3 种姿态。
 # 透明底 PNG，配合 main.lua 第二页水族箱使用；命名 fish_<w>x<h>_<color>[_dead].png。
 # 高倍绘制后 LANCZOS 缩到目标尺寸，保证 320x240 屏上边缘平滑。
 from PIL import Image, ImageDraw
 
 S = 4  # 超采样倍数
 
-SIZES = [(56, 28), (48, 24), (38, 22), (34, 16), (30, 14), (26, 12)]
+SIZES = [(56, 28), (48, 24), (38, 22), (34, 16)]
 
 # 与 main.lua 四档余额配色一致（gray 用于无数据/离线降暗）
 COLORS = {
@@ -24,7 +24,7 @@ def darker(c, f=0.75):
 
 
 def draw_fish(w, h, color, dead=False):
-    """按 design-preview/shots/aquarium.html 的 54x26 SVG 比例绘制。"""
+    """按 54x26 的原始设计比例绘制（坐标即该网格上的点）。"""
     W, H = w * S, h * S
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)

@@ -99,9 +99,9 @@ test("swimming fish stay on a fixed vertical lane instead of toggling up and dow
   assert.doesNotMatch(tickBody, /f\.base_y\s*\+\s*\(\(app\.aq\.tick/);
 });
 
-test("six ranked fish sizes have every tint and pose sprite", async () => {
+test("four ranked fish sizes have every tint and pose sprite", async () => {
   const assets = await readdir("package/assets");
-  const sizes = ["56x28", "48x24", "38x22", "34x16", "30x14", "26x12"];
+  const sizes = ["56x28", "48x24", "38x22", "34x16"];
   const tints = ["green", "blue", "amber", "red", "gray"];
   for (const size of sizes) {
     for (const tint of tints) {

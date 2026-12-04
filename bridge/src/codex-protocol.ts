@@ -32,11 +32,3 @@ export function parseProtocolTimestamp(raw: unknown): number {
   if (typeof raw !== "number" || !Number.isFinite(raw) || raw < 0) return 0;
   return raw < 1e12 ? raw : Math.floor(raw / 1000);
 }
-
-/**
- * 直连 app-server 已放弃，实时数据走 Hook + JSONL。
- * 本函数保留仅为避免误用旧入口；解析函数仍供快照归一化使用。
- */
-export async function* connectCodex(): AsyncIterable<unknown> {
-  throw new Error("connectCodex is unused; live data comes from Hook + JSONL");
-}

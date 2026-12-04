@@ -1,7 +1,7 @@
 # 把 tm_*.png 的图案长边统一到 14px，居中画在 20x20、底色 #141A28 上。
-# 有 SVG 的从 design-preview/icons 重新渲染，避免把小位图放大。
+# 有 SVG 的从 icon-src/ 重新渲染，避免把小位图放大。
 # zcode 没有矢量源，只缩小现有 tm_zcode.png。
-# antigravity 没有矢量源，用 design-preview/icons/antigravity.png（取自本机 Antigravity
+# antigravity 没有矢量源，用 icon-src/antigravity.png（取自本机 Antigravity
 # 安装包 resources/app.asar 内的 /icon.png，512px 白底圆角方块上的彩色标）按非白像素取形。
 # 用法：python scripts/normalize_tm_icons.py
 
@@ -14,7 +14,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
-ICON_DIR = ROOT / "design-preview" / "icons"
+ICON_DIR = ROOT / "icon-src"
 ASSET_DIR = ROOT / "package" / "assets"
 CHROME = Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe")
 
