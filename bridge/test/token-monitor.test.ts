@@ -134,7 +134,7 @@ test("computes burn rate then idles after twenty seconds without growth", async 
   assert.equal(third.snapshot.rate.tokensPerMin, null);
 });
 
-test("tracks the tool whose daily tokens grow and clears it after sixty idle seconds", async () => {
+test("tracks the tool whose daily tokens grow and clears it after three idle minutes", async () => {
   const hub = clone(await loadHub()) as {
     devices: { aipc: { periods: { today: { totalTokens: number; clients: Record<string, number> } } } };
   };
@@ -155,7 +155,7 @@ test("tracks the tool whose daily tokens grow and clears it after sixty idle sec
   const stillActive = projectTokenMonitor(
     hub,
     { deviceId: "aipc" },
-    NOW + 69_999,
+    NOW + 189_999,
     second.rateState,
     second.activityState,
   );
@@ -164,7 +164,7 @@ test("tracks the tool whose daily tokens grow and clears it after sixty idle sec
   const expired = projectTokenMonitor(
     hub,
     { deviceId: "aipc" },
-    NOW + 70_000,
+    NOW + 190_000,
     stillActive.rateState,
     stillActive.activityState,
   );
