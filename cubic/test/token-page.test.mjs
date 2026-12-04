@@ -38,6 +38,7 @@ test("token page formats compact totals and keeps ASCII tool labels", async () =
   assert.match(lua, /deepseek\s*=\s*"DSEEK"/);
   assert.match(lua, /dsh\s*=\s*"DSEEK"/);
   assert.match(lua, /TM_ICON_IDS\s*=\s*\{[\s\S]*?dsh\s*=\s*true/);
+  assert.match(lua, /TM_ICON_IDS\s*=\s*\{[\s\S]*?antigravity\s*=\s*true/);
   assert.equal(/[\u4e00-\u9fff]/.test(lua.match(/TOOL_LABEL\s*=\s*\{[\s\S]*?\}/)?.[0] ?? "汉"), false);
 });
 
