@@ -165,7 +165,14 @@ export async function createStatusServer(store: StateStore, config: ServerConfig
     }
     sendJson(res, 404, { error: "not_found" }, responseHeaders);
   });
-  await new Promise<void>((resolve) => server.listen(config.port ?? 0, host, resolve));
+  // 端口被占用等监听错误要变成明确的启动失败，而不是未处理的 error 事件。
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(config.port ?? 0, host, () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("bridge server failed to bind");
   return {

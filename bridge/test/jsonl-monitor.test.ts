@@ -5,10 +5,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJsonlMonitor } from "../src/jsonl-monitor.js";
+import { hashIdentifier } from "../src/event-model.js";
 
 const fixtures = path.dirname(fileURLToPath(import.meta.url));
 
-const SENTINELS = ["DO_NOT_LEAK_PROMPT", "DO_NOT_LEAK_ARGS", "DO_NOT_LEAK_REPLY", "raw-session", "C:\\Users"];
+const SENTINELS = ["Add the clock", "DO_NOT_LEAK_PROMPT", "DO_NOT_LEAK_ARGS", "DO_NOT_LEAK_REPLY", "raw-session", "C:\\Users"];
 
 test("emits project, context, and usage without sentinel fields", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "codex-jsonl-"));
@@ -44,6 +45,8 @@ test("tolerates partial final lines and later appended records", async () => {
   await appendFile(file, "}\n");
   const second = await monitor.poll();
   assert.ok(second.some((event) => event.event === "event_msg:task_started"));
+  // 用户消息首行也不得进入事件
+  assert.equal(JSON.stringify([...first, ...second]).includes("Add the clock"), false);
   monitor.close();
 });
 
@@ -76,5 +79,47 @@ test("incremental poll only reads appended bytes", async () => {
   assert.equal(second.length, 1);
   assert.equal(second[0].status, "done");
   assert.equal(JSON.stringify(second).includes("DO_NOT_LEAK_REPLY"), false);
+  monitor.close();
+});
+
+const jsonl = (...records: unknown[]) => records.map((r) => `${JSON.stringify(r)}\n`).join("");
+
+test("files larger than the tail window keep their session identity and project", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "codex-jsonl-big-"));
+  const file = path.join(dir, "session.jsonl");
+  const filler = Array.from({ length: 200 }, () => ({ type: "response_item", payload: { type: "reasoning", text: "x".repeat(1000) } }));
+  await writeFile(file, jsonl(
+    { timestamp: "2026-09-18T00:00:00Z", type: "session_meta", payload: { id: "raw-session", cwd: String.raw`C:\Users\me\big-project`, instructions: "i".repeat(30_000) } },
+    ...filler,
+    { timestamp: "2026-09-18T00:00:05Z", type: "event_msg", payload: { type: "task_started" } },
+  ), "utf8");
+  const monitor = createJsonlMonitor({ sessionsRoot: dir, salt: "test-salt", maxBytes: 64 * 1024 });
+  const events = await monitor.poll();
+  const last = events.at(-1);
+  assert.equal(last?.status, "working");
+  assert.equal(last?.sessionKey, hashIdentifier("test-salt", "raw-session"));
+  assert.equal(last?.project, "big-project");
+  assert.equal(JSON.stringify(events).includes("raw-session"), false);
+  monitor.close();
+});
+
+test("switching to a new file does not inherit the previous session identity", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "codex-jsonl-switch-"));
+  const a = path.join(dir, "a.jsonl");
+  await writeFile(a, jsonl(
+    { timestamp: "2026-09-18T00:00:00Z", type: "session_meta", payload: { id: "session-a", cwd: "C:/x/alpha" } },
+    { timestamp: "2026-09-18T00:00:01Z", type: "event_msg", payload: { type: "task_started" } },
+  ));
+  const monitor = createJsonlMonitor({ sessionsRoot: dir, salt: "s" });
+  const first = await monitor.poll();
+  assert.equal(first.at(-1)?.sessionKey, hashIdentifier("s", "session-a"));
+  assert.equal(first.at(-1)?.project, "alpha");
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const b = path.join(dir, "b.jsonl");
+  await writeFile(b, jsonl({ timestamp: "2026-09-18T00:01:00Z", type: "event_msg", payload: { type: "task_started" } }));
+  const events = await monitor.poll();
+  assert.equal(monitor.currentFile(), b);
+  assert.notEqual(events.at(-1)?.sessionKey, hashIdentifier("s", "session-a"));
+  assert.equal(events.at(-1)?.project, "");
   monitor.close();
 });

@@ -2364,22 +2364,43 @@ local function on_bridge_response(code, body)
   normalize_body(decoded)
 end
 
+-- 同一时间只允许一个状态请求在途：轮询 1 秒一次而超时 2 秒，否则请求会叠加。
+-- 固件万一丢了回调，等满 POLL_STUCK_TICKS 拍后放行新请求，避免永久卡住。
+local POLL_STUCK_TICKS = 5
+
 local function poll_bridge()
   if not app.running then return end
+  if app.poll_inflight then
+    app.poll_wait_ticks = (app.poll_wait_ticks or 0) + 1
+    if app.poll_wait_ticks < POLL_STUCK_TICKS then return end
+    on_bridge_failure() -- 丢失回调也算一次失败，持续丢失时照常进入离线
+  end
   if not valid_host(app.config.host) or not valid_port(app.config.port) then
     on_bridge_failure()
     return
   end
   local url = "http://" .. app.config.host .. ":" .. tostring(app.config.port) .. "/api/v1/status"
+  app.poll_seq = (app.poll_seq or 0) + 1
+  local seq = app.poll_seq
+  app.poll_inflight = true
+  app.poll_wait_ticks = 0
   local ok = pcall(function()
     http.get(url, {
       timeout = HTTP_TIMEOUT_MS,
       headers = { Accept = "application/json", ["Accept-Encoding"] = "identity", Connection = "close" },
     }, function(code, body)
+      -- 只有最新一次请求的回调能清除在途标记；被放行替换掉的旧请求迟到时直接丢弃。
+      if seq ~= app.poll_seq then return end
+      app.poll_inflight = false
+      -- 应用已退出：迟到的回调不再触碰界面，也不访问已清空的 CODEX_MONITOR_APP。
+      if not app.running or CODEX_MONITOR_APP == nil then return end
       on_bridge_response(code, body)
     end)
   end)
-  if not ok then on_bridge_failure() end
+  if not ok then
+    app.poll_inflight = false
+    on_bridge_failure()
+  end
 end
 
 -- ---------------------------------------------------------------------------
@@ -2389,6 +2410,8 @@ end
 function CODEX_MONITOR_APP.start()
   if app.running then return end
   app.running = true
+  app.poll_inflight = false
+  app.poll_wait_ticks = 0
   load_config()
   load_weather_settings()
 

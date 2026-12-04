@@ -38,6 +38,21 @@ test("oversized and malformed bodies are rejected", async () => {
   assert.equal(malformed.status, 400);
   assert.equal((await fetch(`${ingress.url}/internal/event`)).status, 405);
   assert.equal((await fetch(`${ingress.url}/nope`, { method: "POST", body: "{}" })).status, 404);
+  // 浏览器“简单请求”类型（text/plain、表单）一律拒绝，防止网页伪造事件
+  for (const type of ["text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"]) {
+    const res = await fetch(`${ingress.url}/internal/event`, {
+      method: "POST",
+      headers: { "content-type": type },
+      body: JSON.stringify({ status: "working", event: "PreToolUse" }),
+    });
+    assert.equal(res.status, 415, type);
+  }
+  const withCharset = await fetch(`${ingress.url}/internal/event`, {
+    method: "POST",
+    headers: { "content-type": "Application/JSON; charset=utf-8" },
+    body: JSON.stringify({ status: "working", event: "PreToolUse" }),
+  });
+  assert.equal(withCharset.status, 204);
   const errorBody = await malformed.text();
   assert.equal(errorBody.includes("not-json"), false);
   await ingress.close();
@@ -84,6 +99,7 @@ test("buildHookEvent only keeps whitelist fields", () => {
     cwd: "C:\\Users\\me\\work",
   }, 5, "s");
   assert.equal(event.status, "needs_user");
-  assert.equal(event.title, "Add the clock");
+  assert.equal("title" in event, false);
+  assert.equal(JSON.stringify(event).includes("Add the clock"), false);
   assert.equal(JSON.stringify(event).includes("DO_NOT_LEAK"), false);
 });
