@@ -16,6 +16,15 @@ export interface RunningHookIngress {
 
 const LOOPBACK = new Set(["127.0.0.1", "::1", "localhost"]);
 
+/**
+ * 只接受 application/json。浏览器网页能以 text/plain 等“简单请求”跨域 POST 到回环地址，
+ * 但 application/json 会触发 CORS 预检；本入口不响应预检，网页就无法伪造事件。
+ */
+function isJsonContentType(value: string | undefined): boolean {
+  if (!value) return false;
+  return value.split(";", 1)[0].trim().toLowerCase() === "application/json";
+}
+
 function sendJson(res: http.ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
   res.end(JSON.stringify(body));
@@ -73,6 +82,11 @@ export async function createHookIngress(
     if ((req.method ?? "GET") !== "POST") {
       res.writeHead(405, { Allow: "POST", "Cache-Control": "no-store" });
       res.end(JSON.stringify({ error: "method_not_allowed" }));
+      return;
+    }
+    if (!isJsonContentType(req.headers["content-type"])) {
+      sendJson(res, 415, { error: "unsupported_media_type" });
+      req.resume();
       return;
     }
     void readLimitedBody(req, options.maxBodyBytes).then((body) => {

@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ActivityStage, BridgeStatus, UsageWindow } from "./model.js";
 import { normalizeUsageWindow } from "./model.js";
-import { sanitizeTitle } from "./normalizer.js";
 
 export type BridgeSource = "hook" | "jsonl" | "tokenMonitor";
 
@@ -14,7 +13,6 @@ export interface BridgeEvent {
   sessionKey: string;
   subagentKey?: string;
   project: string;
-  title?: string;
   model?: string;
   toolCategory?: string;
   contextPercent?: number;
@@ -180,14 +178,10 @@ function safeModel(raw: unknown): string | undefined {
   return model || undefined;
 }
 
-function extractTaskTitle(input: Record<string, unknown>): string {
-  return sanitizeTitle(input.title)
-    || sanitizeTitle(input.prompt)
-    || sanitizeTitle(input.text)
-    || sanitizeTitle(input.message);
-}
-
-/** Normalize a Codex hook payload or an already-shaped event. Never copies raw ids, cwd, or tool names. */
+/**
+ * Normalize a Codex hook payload or an already-shaped event.
+ * Never copies raw ids, cwd, tool names, or any prompt text (no task title is derived from prompts).
+ */
 export function normalizeBridgeEvent(
   raw: unknown,
   source: BridgeSource,
@@ -223,8 +217,6 @@ export function normalizeBridgeEvent(
     sessionKey,
     project,
   };
-  const title = extractTaskTitle(input);
-  if (title) event.title = title;
   if (subagentKey) event.subagentKey = subagentKey;
   if (model) event.model = model;
   if (toolCategory) event.toolCategory = toolCategory;

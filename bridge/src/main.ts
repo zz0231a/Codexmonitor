@@ -22,6 +22,8 @@ export interface BridgeConfig extends ServerConfig {
   tokenMonitorPollMs?: number;
 }
 
+const SESSION_REFRESH_MS = 15_000;
+
 const DEFAULT_CONFIG: BridgeConfig = {
   host: "127.0.0.1",
   port: 8973,
@@ -45,13 +47,32 @@ export interface RunningBridge {
   close(): Promise<void>;
 }
 
-async function loadConfig(configPath: string): Promise<BridgeConfig> {
+/**
+ * 读取配置。文件不存在时用默认值并提示；文件存在但读不了或不是合法 JSON 时直接报错，
+ * 不再静默回退到 127.0.0.1（那会让设备离线且日志里没有任何线索）。
+ * 记事本保存的 UTF-8 BOM 会被去掉。
+ */
+export async function loadConfig(configPath: string): Promise<BridgeConfig> {
+  let text: string;
   try {
-    const raw = JSON.parse(await readFile(configPath, "utf8")) as Partial<BridgeConfig>;
-    return { ...DEFAULT_CONFIG, ...raw };
-  } catch {
-    return DEFAULT_CONFIG;
+    text = await readFile(configPath, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      console.warn(`[bridge] config not found at ${configPath}; using defaults (status API on ${DEFAULT_CONFIG.host}:${DEFAULT_CONFIG.port})`);
+      return DEFAULT_CONFIG;
+    }
+    throw new Error(`cannot read config ${configPath}: ${(err as Error).message}`);
   }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch (err) {
+    throw new Error(`invalid JSON in config ${configPath}: ${(err as Error).message}`);
+  }
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new Error(`config ${configPath} must be a JSON object`);
+  }
+  return { ...DEFAULT_CONFIG, ...(raw as Partial<BridgeConfig>) };
 }
 
 function parseArgs(argv: string[]): { config?: string; fixture?: string } {
@@ -129,6 +150,10 @@ export async function startBridge(options: {
     const timer = setInterval(() => { void pollJsonl(); }, config.jsonlPollIntervalMs ?? 1200);
     timer.unref();
     timers.push(timer);
+    // 没有新事件时也要让过期的 working / needs_user 降级。
+    const expireTimer = setInterval(() => { arbiter.refresh(); }, SESSION_REFRESH_MS);
+    expireTimer.unref();
+    timers.push(expireTimer);
   }
 
   const tokenMonitor = createTokenMonitorReader({

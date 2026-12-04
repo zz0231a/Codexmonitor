@@ -60,3 +60,18 @@ test("main.lua keeps a timestamped last-good snapshot across failures", async ()
   assert.match(lua, /fail_count/);
   assert.match(lua, /last_update\s*=/);
 });
+
+test("main.lua keeps one status request in flight and ignores callbacks after stop", async () => {
+  const lua = await readFile("package/main.lua", "utf8");
+  const poll = lua.match(/local function poll_bridge\(\)[\s\S]*?\r?\nend\r?\n/)?.[0] ?? "";
+  assert.ok(poll, "poll_bridge must exist");
+  // 在途守卫：有请求未返回时不再发新请求，超过 POLL_STUCK_TICKS 才放行
+  assert.match(poll, /if app\.poll_inflight then[\s\S]*?POLL_STUCK_TICKS then return end/);
+  // 回调只认最新序号，并在应用退出后直接返回
+  const callback = poll.slice(poll.indexOf("function(code, body)"));
+  assert.match(callback, /if seq ~= app\.poll_seq then return end/);
+  const runningGuard = callback.search(/if not app\.running or CODEX_MONITOR_APP == nil then return end/);
+  const handle = callback.indexOf("on_bridge_response(code, body)");
+  assert.ok(runningGuard >= 0 && runningGuard < handle, "running guard must precede on_bridge_response");
+  assert.match(lua, /app\.running = true\s+app\.poll_inflight = false/);
+});

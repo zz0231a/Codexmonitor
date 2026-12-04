@@ -31,6 +31,8 @@ npm run start -- --fixture test/fixtures/app-server-snapshot.json
 
 示例配置把设备 `10.23.2.209` 列入白名单，并把设备 API 绑到 `0.0.0.0:8973`。Hook 入口始终只绑 `127.0.0.1:8974`。
 
+`config.json` 不存在时使用上表默认值并打印警告；文件存在但不是合法 JSON 对象时，Bridge 直接报错退出（原因见 `logs/*.err.log`），不会静默回退到 `127.0.0.1`。用记事本保存带 BOM 的文件可以正常读取。
+
 ## 登录启动（当前用户，无需管理员）
 
 ```powershell
@@ -48,16 +50,17 @@ npm run uninstall:hooks
 
 ## 接口
 
-- `GET /api/v1/status` — 设备端单一快照（`schemaVersion: 1`），数据过期也保持 200，并带 `codex_connected`、`last_updated_at` 与 `token_monitor.activeToolId`。后者表示最近一次采样中当日 Token 增长最多的工具，连续 60 秒无增长后为 `null`
+- `GET /api/v1/status` — 设备端单一快照（`schemaVersion: 1`），数据过期也保持 200，并带 `codex_connected`、`last_updated_at` 与 `token_monitor.activeToolId`。后者表示最近一次采样中当日 Token 增长最多的工具，连续 60 秒无增长后为 `null`。会话在 working 超过 30 分钟、needs_user 超过 2 小时没有新事件时降为 `idle`（Codex 被强杀时不会再一直显示 working）
 - `GET /api/v1/health` — 安装与故障检查；分别报告 Bridge、Codex、Hook、JSONL。任一数据源可用时返回 200，两个来源都无法提供 Codex 状态时返回 503
-- `POST http://127.0.0.1:8974/internal/event` — 仅本机 Hook 入口，单事件不超过 64 KiB，不在局域网暴露
+- `POST http://127.0.0.1:8974/internal/event` — 仅本机 Hook 入口，单事件不超过 64 KiB，不在局域网暴露；只接受 `Content-Type: application/json`，其他类型返回 415，防止浏览器网页伪造事件
 
 只读约束：设备 API 任何非 GET 方法返回 405；响应带 `Cache-Control: no-store`。程序不会修改 Windows 防火墙。
 
 ## 隐私保证
 
-- 响应与日志不含完整提示词、回复正文、命令参数、文件内容、账户 ID、API Key 或令牌
+- 响应与日志不含提示词（包括首行）、回复正文、命令参数、文件内容、账户 ID、API Key 或令牌
 - session / 子代理标识只发送单向短哈希；项目路径只保留末级目录名
+- `primary_task.title` 只取项目目录名，没有时为 `Codex Task`，不从提示词生成
 - 活动摘要经 `normalizer.sanitizeLabel` 处理：剥离绝对路径与密钥形态内容、去换行、截断 80 字符
 - 不提供任何写操作，不调用额度消费或重置接口，不替用户批准 `PermissionRequest`
 

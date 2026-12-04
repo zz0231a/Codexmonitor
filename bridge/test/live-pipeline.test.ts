@@ -57,8 +57,10 @@ test("hook events then jsonl fallback drive the public snapshot", async () => {
     });
     status = await (await fetch(`${bridge.url}/api/v1/status`)).json();
     assert.equal(status.status, "needs_user");
-    assert.equal(status.primary_task.title, "Add the clock");
+    // 标题只来自项目目录名，提示词任何部分都不出现在公开快照里
+    assert.equal(status.primary_task.title, "secret-project");
     const serialized = JSON.stringify(status);
+    assert.equal(serialized.includes("Add the clock"), false);
     assert.equal(serialized.includes("raw-session-id"), false);
     assert.equal(serialized.includes("C:\\Users"), false);
     assert.match(String(status.primary_task.id), /^[a-f0-9]{12}$/);

@@ -111,6 +111,7 @@ Bridge 源码改动后需重启本机 Bridge 进程，设备才会拿到新的 A
 本应用不修改 Windows 防火墙。若设备打不开 `8973`：
 
 - Bridge 未启动或只绑在 `127.0.0.1`
+- Bridge 启动失败：`config.json` 不是合法 JSON（如多余逗号）或 `8973` 端口被占用时会直接退出，`start-bridge.ps1` 提示“没有在 8 秒内启动成功”，具体原因看 `bridge/logs/bridge-*.err.log`
 - 白名单未包含当前设备 IP
 - Windows 防火墙拦截了入站 8973
 

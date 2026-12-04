@@ -3,7 +3,6 @@ import path from "node:path";
 import type { BridgeEvent, BridgeSource } from "./event-model.js";
 import { normalizeBridgeEvent } from "./event-model.js";
 import { normalizeUsageWindow, type BridgeStatus, type UsageWindow } from "./model.js";
-import { sanitizeTitle } from "./normalizer.js";
 
 const JSONL_STATUS: Record<string, BridgeStatus> = {
   "event_msg:task_started": "working",
@@ -17,6 +16,9 @@ const JSONL_STATUS: Record<string, BridgeStatus> = {
 };
 
 const DEFAULT_MAX_BYTES = 8 * 1024 * 1024;
+/** 首行 session_meta 实测约 23–29KB（含系统指令），留足余量；超过即放弃，不影响状态。 */
+const MAX_HEAD_BYTES = 1024 * 1024;
+const HEAD_CHUNK_BYTES = 64 * 1024;
 const ALLOWED_DURATIONS = new Set([300, 10080]);
 
 export interface JsonlMonitorOptions {
@@ -41,7 +43,6 @@ interface Cursor {
 interface SessionMeta {
   sessionId: string;
   cwd: string;
-  title?: string;
   model?: string;
   contextPercent?: number;
   usage?: UsageWindow[];
@@ -187,22 +188,11 @@ function toEvent(
     at,
     session_id: meta.sessionId,
     cwd: meta.cwd,
-    title: extra.title ?? meta.title,
     model: meta.model,
     contextPercent: meta.contextPercent,
     usage: meta.usage,
     ...extra,
   }, source, at, salt);
-}
-
-function firstUserText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  for (const item of content) {
-    const rec = asRecord(item);
-    if (typeof rec.text === "string" && rec.text.trim()) return rec.text;
-  }
-  return "";
 }
 
 function parseRecord(raw: unknown, meta: SessionMeta, salt: string, nowMs: number): BridgeEvent | null {
@@ -229,24 +219,16 @@ function parseRecord(raw: unknown, meta: SessionMeta, salt: string, nowMs: numbe
     return toEvent("jsonl", meta.lastStatus, "event_msg:token_count", at, meta, salt);
   }
 
+  // 用户消息只用来判定状态，正文（含首行）一律不读取、不转发。
   if (type === "response_item" && payloadType === "message" && payload.role === "user") {
-    const title = sanitizeTitle(firstUserText(payload.content));
-    if (title) meta.title = title;
     meta.lastStatus = "working";
-    return toEvent("jsonl", "working", "event_msg:user_message", at, meta, salt, title ? { title } : {});
+    return toEvent("jsonl", "working", "event_msg:user_message", at, meta, salt);
   }
 
   const mapped = JSONL_STATUS[keyFor(type, payloadType)];
   if (!mapped) return null;
   meta.lastStatus = mapped;
   const extra: Record<string, unknown> = {};
-  if (type === "event_msg" && payloadType === "user_message") {
-    const title = sanitizeTitle(payload.message);
-    if (title) {
-      meta.title = title;
-      extra.title = title;
-    }
-  }
   if (type === "response_item" && typeof payload.name === "string") extra.tool_name = payload.name;
   if (payloadType === "web_search_call") extra.tool_name = "web_search";
   return toEvent("jsonl", mapped, keyFor(type, payloadType), at, meta, salt, extra);
@@ -264,7 +246,8 @@ export function createJsonlMonitor(options: JsonlMonitorOptions): JsonlMonitor {
   const now = options.now ?? (() => Date.now());
   let cursor: Cursor | null = null;
   let current: string | null = null;
-  const meta: SessionMeta = { sessionId: "", cwd: "", lastStatus: "idle" };
+  // 会话信息按文件独立：切换文件时重置，避免把上一个文件的会话 ID / 项目带到新文件。
+  let meta: SessionMeta = { sessionId: "", cwd: "", lastStatus: "idle" };
   let closed = false;
 
   async function readSlice(filePath: string, start: number, length: number): Promise<Buffer> {
@@ -278,8 +261,37 @@ export function createJsonlMonitor(options: JsonlMonitorOptions): JsonlMonitor {
     }
   }
 
+  /** 读文件首行（session_meta）。只读到第一个换行，最多 MAX_HEAD_BYTES。 */
+  async function readFirstLine(filePath: string): Promise<string | null> {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    while (total < MAX_HEAD_BYTES) {
+      const buf = await readSlice(filePath, total, Math.min(HEAD_CHUNK_BYTES, MAX_HEAD_BYTES - total));
+      if (buf.length === 0) return null;
+      const newline = buf.indexOf(0x0a);
+      if (newline >= 0) {
+        chunks.push(buf.subarray(0, newline));
+        return Buffer.concat(chunks).toString("utf8");
+      }
+      chunks.push(buf);
+      total += buf.length;
+    }
+    return null;
+  }
+
   async function attach(filePath: string, size: number): Promise<BridgeEvent[]> {
+    meta = { sessionId: "", cwd: "", lastStatus: "idle" };
     const start = Math.max(0, size - maxBytes);
+    if (start > 0) {
+      // 大文件只读尾部，会截掉首行 session_meta；单独读回以保留会话身份与项目名。
+      try {
+        const head = await readFirstLine(filePath);
+        const parsed = head ? JSON.parse(head) as unknown : null;
+        if (asRecord(parsed).type === "session_meta") parseRecord(parsed, meta, options.salt, now());
+      } catch {
+        // 首行损坏或过长：退化为无会话身份，状态仍可用
+      }
+    }
     const buf = await readSlice(filePath, start, Math.min(maxBytes, size - start));
     let text = buf.toString("utf8");
     if (start > 0) {
