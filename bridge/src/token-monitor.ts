@@ -5,7 +5,9 @@ import path from "node:path";
 const TOP_N = 8;
 const STALE_AFTER_MS = 12 * 60 * 1000;
 const RATE_IDLE_AFTER_MS = 20_000;
-const ACTIVE_TOOL_IDLE_AFTER_MS = 60_000;
+// Token Monitor 对 Claude 等工具的当日 token 是隔一阵批量刷新的，实测连续工作时两次刷新可隔 ~125 秒；
+// 保持 60 秒会让副屏在 WORKING / IDLE 间来回跳，故放宽到 3 分钟。
+const ACTIVE_TOOL_IDLE_AFTER_MS = 180_000;
 const CLIENT_TO_LIMIT: Record<string, string> = {
   droid: "factory",
   micode: "mimo",

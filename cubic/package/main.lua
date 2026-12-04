@@ -884,6 +884,30 @@ local function tm_top_tool_label()
   return tool_label(best.id)
 end
 
+-- 界面上显示的状态。任务栏原本只跟 Codex：用 Claude 等其他 agent 时，Codex 停在
+-- 十几小时前的 DONE。规则：Codex 自己 working / needs_user 时照旧；否则只要 Token Monitor
+-- 报告有白名单 agent 正在消耗 token（activeToolId），就显示 WORKING 并返回该工具 id；
+-- Codex 的 done / error 超过 30 分钟视为 idle。
+local STALE_FINISHED_S = 30 * 60
+local function display_status()
+  local st = app.state
+  if st.offline then return "offline", nil end
+  local status = st.codex.status
+  if status == "working" or status == "needs_user" then return status, nil end
+  local tm = st.token_monitor
+  if tm ~= nil and not tm.stale and tm.active_tool_id ~= nil then
+    return "working", tm.active_tool_id
+  end
+  if status == "done" or status == "error" then
+    local pt = st.codex.primary_task
+    local at = pt and pt.lastActiveAt
+    if type(at) == "number" and at > 0 and (st.last_update or 0) - at > STALE_FINISHED_S then
+      return "idle", nil
+    end
+  end
+  return status, nil
+end
+
 local WEEKDAY_ASCII = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" }
 
 local function local_time_offset()
@@ -1410,20 +1434,21 @@ function CODEX_MONITOR_APP.render_overview()
   local ui, st = app.ui, app.state
   local dim = st.offline or not st.codex.connected
 
-  local status = st.offline and "offline" or st.codex.status
+  local status, active_tool = display_status()
   local accent = dim and COLOR_OFFLINE or status_color(status)
 
   -- 顶部：状态圆点 + 本日用量最高工具名小字
   -- 桥接快照无每工具"今日 tokens"字段，fallback 取槽位列表第一个工具；无数据保持 CODEX
   set_bg(ui.status_dot, accent)
-  local top_tool = tm_top_tool_label()
+  local top_tool = active_tool ~= nil and tool_label(active_tool) or tm_top_tool_label()
   set_text(ui.codex_label, top_tool)
   set_color(ui.codex_label, COLOR_DIM)
 
   -- 状态大字 + 副标题
   set_text(ui.state_big, STATUS_LABEL[status] or "--")
   set_color(ui.state_big, accent)
-  set_text(ui.state_sub, STATUS_SUB[status] or "--")
+  local active_text = active_tool ~= nil and (tool_label(active_tool) .. " active") or nil
+  set_text(ui.state_sub, active_text and string.lower(active_text) or STATUS_SUB[status] or "--")
   set_color(ui.state_sub, COLOR_DIM)
 
   -- 天气卡片：固件 cubicserver 实况；城市优先 ASCII 地址，温度/概况 lang=en
@@ -1442,9 +1467,10 @@ function CODEX_MONITOR_APP.render_overview()
   -- 任务卡片：英文状态 + 最近活动；固件无 CJK 字形
   set_bg(ui.task_ticon, accent)
   set_border_color(ui.card_task, status == "needs_user" and COLOR_WARN or COLOR_CARD_BORDER)
-  local detail = STATUS_SUB[status] or "--"
+  local detail = active_text or STATUS_SUB[status] or "--"
   local acts = st.activities
-  if type(acts) == "table" and #acts > 0 then
+  -- Codex 的活动摘要只在显示的就是 Codex 当前状态时才用，别把旧的 task done 配到别的 agent 上
+  if active_tool == nil and status == st.codex.status and type(acts) == "table" and #acts > 0 then
     local last = acts[#acts]
     if type(last) == "table" then
       local summary = ascii_only(last.summary, "")
@@ -1796,7 +1822,7 @@ local function aq_refresh_motion()
   local ui, st = app.ui, app.state
   if ui.aq_fish == nil then return end
   local dim = st.offline or not st.codex.connected
-  local status = st.offline and "offline" or st.codex.status
+  local status = display_status()
   local hero = aq_hero_index()
   local sleeping = dim or status == "idle" or status == "offline"
   local spd_now = math.floor(aq_px_s() + 0.5)
@@ -1952,7 +1978,7 @@ local function aq_tick()
   if ui.aq_fish == nil then return end
   app.aq.tick = app.aq.tick + 1
   local dim = st.offline or not st.codex.connected
-  local status = st.offline and "offline" or st.codex.status
+  local status = display_status()
   local hero = aq_hero_index()
   local sleeping = dim or status == "idle" or status == "offline"
   local dt = aq_elapsed_ms()
@@ -2037,14 +2063,14 @@ function CODEX_MONITOR_APP.render_aquarium()
   local ui, st = app.ui, app.state
   if ui.aq_fish == nil then return end
   local dim = st.offline or not st.codex.connected
-  local status = st.offline and "offline" or st.codex.status
+  local status, active_tool = display_status()
   local tm = st.token_monitor
   local hero = aq_hero_index()
   local sleeping = dim or status == "idle" or status == "offline"
 
   -- HUD：状态点 + 本日用量最高工具 + 状态字
   set_bg(ui.aq_dot, dim and COLOR_OFFLINE or status_color(status))
-  set_text(ui.aq_brand, tm_top_tool_label())
+  set_text(ui.aq_brand, active_tool ~= nil and tool_label(active_tool) or tm_top_tool_label())
   set_color(ui.aq_brand, COLOR_DIM)
   set_text(ui.aq_sub, STATUS_LABEL[status] or "--")
   set_color(ui.aq_sub, dim and COLOR_OFFLINE or status_color(status))
