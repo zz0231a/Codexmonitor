@@ -850,7 +850,8 @@ end
 -- 有圆形 logo 素材的工具（tm_<id>.png，20px 源图）；与第一页圆环槽共用
 local TM_ICON_IDS = {
   codex = true, cursor = true, workbuddy = true, kimi = true,
-  claude = true, grok = true, zcode = true, dsh = true, -- DeepSeek 在 hub 数据里的真实 id 是 dsh
+  claude = true, grok = true, zcode = true, antigravity = true,
+  dsh = true, -- DeepSeek 在 hub 数据里的真实 id 是 dsh
 }
 
 local function tm_has_icon(id)
