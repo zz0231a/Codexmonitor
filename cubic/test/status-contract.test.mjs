@@ -33,19 +33,20 @@ test("main.lua owns a safe state model with offline and last_update", async () =
   assert.match(lua, /app\.state\s*=\s*\{/);
   assert.match(lua, /offline/);
   assert.match(lua, /last_update/);
-  assert.match(lua, /usage\s*=\s*\{/);
-  assert.match(lua, /five_hour/);
-  assert.match(lua, /seven_day/);
   assert.match(lua, /weather/);
   assert.match(lua, /activities/);
   assert.match(lua, /token_monitor/);
 });
 
-test("main.lua locates usage windows by duration, not by order", async () => {
+test("ring halves come from each tool's own 5H/7D fields, not Codex usage windows", async () => {
   const lua = await readFile("package/main.lua", "utf8");
-  assert.match(lua, /windowDurationMins\s*==\s*duration/);
-  assert.match(lua, /find_window\(windows,\s*300\)/);
-  assert.match(lua, /find_window\(windows,\s*10080\)/);
+  assert.match(lua, /fiveHourPercent = valid_number\(item\.fiveHourPercent, 0, 100\)/);
+  assert.match(lua, /sevenDayPercent = valid_number\(item\.sevenDayPercent, 0, 100\)/);
+  // Codex 自身的 usage.windows、旧单环的 remainingPercent / window、费用与排名都不再解析（2026-12-08 精简）
+  assert.doesNotMatch(lua, /find_window|st\.usage|body\.usage/);
+  assert.doesNotMatch(lua, /item\.remainingPercent|item\.window|item\.rank|costUsd/);
+  // primary_task 只保留 lastActiveAt
+  assert.match(lua, /codex\.primary_task = \{ lastActiveAt = valid_number\(pt\.lastActiveAt, 0\) \}/);
 });
 
 test("main.lua parses JSON inside pcall and never blocks the UI callback", async () => {

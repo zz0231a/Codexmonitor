@@ -55,20 +55,6 @@ local function every(interval_ms, fn)
   return timer
 end
 
-local function cancel_timer(timer)
-  if timer == nil then return end
-  pcall(function()
-    if type(timer) == "table" then
-      if timer.stop then timer:stop() end
-      if timer.unregister then timer:unregister() end
-    end
-    if tmr and tmr.stop then tmr.stop(timer) end
-  end)
-  for i, t in ipairs(app.timers) do
-    if t == timer then table.remove(app.timers, i) break end
-  end
-end
-
 local function unregister_keys()
   if app.key_registered then
     pcall(function() key.off() end)
@@ -153,22 +139,18 @@ app.state = {
   codex = {
     connected = false,
     status = "offline",
-    primary_task = nil, -- { title, status, model, contextPercent, lastActiveAt }
-    other_active_task_count = 0,
+    primary_task = nil, -- { lastActiveAt }：只用于 Codex 旧 done/error 超 30 分钟转 IDLE
   },
   weather = { city = nil, temp = nil, text = nil }, -- 固件 cubicserver /v1/weather/now
-  usage = { five_hour = nil, seven_day = nil }, -- { remainingPercent, resetsAt }
   activities = {}, -- 最近 5 条 { stage, summary, at }
   token_monitor = {
     available = false,
     stale = true,
     active_tool_id = nil,
-    tools = {}, -- 最多 8 条 { id, rank, remainingPercent, window, fiveHourPercent, sevenDayPercent }
+    tools = {}, -- 最多 TOOL_SLOTS 条 { id, fiveHourPercent, sevenDayPercent, fiveHourResetsAt, sevenDayResetsAt, todayTokens, tokensPerMin }
     rate = nil,
     rate_idle = true,
-    today_tokens = nil, today_cost = nil,
-    last7_tokens = nil, last7_cost = nil,
-    all_tokens = nil, all_cost = nil,
+    today_tokens = nil, last7_tokens = nil, all_tokens = nil,
   },
 }
 
@@ -286,7 +268,6 @@ local COLOR_OFFLINE = 0x6B7484     -- 离线灰（透明屏上要比普通灰亮
 local FONT_8 = rawget(_G, "LV_FONT_MONTSERRAT_8")
 local FONT_10 = rawget(_G, "LV_FONT_MONTSERRAT_10")
 local FONT_12 = rawget(_G, "LV_FONT_MONTSERRAT_12")
-local FONT_14 = rawget(_G, "LV_FONT_MONTSERRAT_14")
 local FONT_16 = rawget(_G, "LV_FONT_MONTSERRAT_16")
 local FONT_20 = rawget(_G, "LV_FONT_MONTSERRAT_20")
 local FONT_24 = rawget(_G, "LV_FONT_MONTSERRAT_24")
@@ -481,22 +462,6 @@ local function set_border_color(ref, hex)
   end)
 end
 
--- bar 指示条颜色（INDICATOR 部分，值不变不重绘）
-local function set_indicator_color(ref, hex)
-  if ref == nil or PART_INDICATOR == nil then return end
-  if last_ind[ref] == hex then return end
-  last_ind[ref] = hex
-  pcall(function()
-    if lv_obj_set_style_bg_color then
-      lv_obj_set_style_bg_color(ref, ui_color(hex), PART_INDICATOR)
-      lv_obj_set_style_bg_opa(ref, OPA_COVER, PART_INDICATOR)
-    elseif lv then
-      lv.obj_set_style_bg_color(ref, ui_color(hex), PART_INDICATOR)
-      lv.obj_set_style_bg_opa(ref, OPA_COVER, PART_INDICATOR)
-    end
-  end)
-end
-
 -- arc 指示弧颜色（INDICATOR 部分，值不变不重绘）
 local function set_arc_color(ref, hex)
   if ref == nil or PART_INDICATOR == nil then return end
@@ -556,33 +521,6 @@ local function make_panel(parent, x, y, w, h, radius, border)
   end)
   set_bg(ref, COLOR_CARD)
   if border == nil or border > 0 then set_border_color(ref, COLOR_CARD_BORDER) end
-  return ref
-end
-
--- 透明外框。水族箱不要把鱼放进外框再移动：外框每帧会连带重绘
--- 放大裁圆的 logo 和百分比，320×240 上会把游动打成一跳一跳。
-local function make_float(parent, w, h)
-  local ref = nil
-  if lv_obj_create then ref = lv_obj_create(parent)
-  elseif lv and lv.obj then ref = lv.obj(parent) end
-  pcall(function()
-    if lv_obj_set_pos then lv_obj_set_pos(ref, 0, 0)
-    elseif lv then lv.obj_set_pos(ref, 0, 0) end
-    if lv_obj_set_size then lv_obj_set_size(ref, w, h)
-    elseif lv then lv.obj_set_size(ref, w, h) end
-    if lv_obj_set_style_border_width then lv_obj_set_style_border_width(ref, 0, MAIN_STYLE)
-    elseif lv then lv.obj_set_style_border_width(ref, 0, 0) end
-    if lv_obj_set_style_radius then lv_obj_set_style_radius(ref, 0, MAIN_STYLE)
-    elseif lv then lv.obj_set_style_radius(ref, 0, 0) end
-    if lv_obj_set_style_pad_all then lv_obj_set_style_pad_all(ref, 0, MAIN_STYLE)
-    elseif lv then lv.obj_set_style_pad_all(ref, 0, 0) end
-    if lv_obj_set_style_bg_opa then lv_obj_set_style_bg_opa(ref, 0, MAIN_STYLE)
-    elseif lv then lv.obj_set_style_bg_opa(ref, 0, 0) end
-    if SCROLLABLE_FLAG ~= nil then
-      if lv_obj_clear_flag then lv_obj_clear_flag(ref, SCROLLABLE_FLAG)
-      elseif lv and lv.obj_clear_flag then lv.obj_clear_flag(ref, SCROLLABLE_FLAG) end
-    end
-  end)
   return ref
 end
 
@@ -671,40 +609,6 @@ local function set_img_src(ref, src)
   return ok
 end
 
--- 圆角进度条：暗淡轨道 + 变色指示条
-local function make_bar(parent, x, y, w, h)
-  local ref = nil
-  local ok = pcall(function()
-    if lv_bar_create then ref = lv_bar_create(parent)
-    elseif lv and lv.bar then ref = lv.bar(parent) end
-    if ref == nil then error("bar unavailable") end
-    if lv_obj_set_pos then lv_obj_set_pos(ref, x, y)
-    elseif lv then lv.obj_set_pos(ref, x, y) end
-    if lv_obj_set_size then lv_obj_set_size(ref, w, h)
-    elseif lv then lv.obj_set_size(ref, w, h) end
-    if lv_bar_set_range then lv_bar_set_range(ref, 0, 100)
-    elseif lv and lv.bar_set_range then lv.bar_set_range(ref, 0, 100) end
-    if lv_obj_set_style_radius then
-      lv_obj_set_style_radius(ref, 4, MAIN_STYLE)
-      if PART_INDICATOR ~= nil then lv_obj_set_style_radius(ref, 4, PART_INDICATOR) end
-    elseif lv and lv.obj_set_style_radius then
-      lv.obj_set_style_radius(ref, 4, 0)
-      if PART_INDICATOR ~= nil then lv.obj_set_style_radius(ref, 4, PART_INDICATOR) end
-    end
-    if lv_obj_set_style_bg_color then
-      lv_obj_set_style_bg_color(ref, ui_color(COLOR_TRACK), MAIN_STYLE)
-      lv_obj_set_style_bg_opa(ref, OPA_COVER, MAIN_STYLE)
-    elseif lv then
-      lv.obj_set_style_bg_color(ref, ui_color(COLOR_TRACK), 0)
-      lv.obj_set_style_bg_opa(ref, OPA_COVER, 0)
-    end
-  end)
-  if not ok then return nil end
-  set_indicator_color(ref, COLOR_OK)
-  bar_set_value(ref, 0)
-  return ref
-end
-
 -- 离线或 Codex 断开时整体降暗；恢复后由 render 重新上色
 local function paint_labels(ref, hex)
   if type(ref) == "table" then
@@ -716,11 +620,6 @@ end
 
 local function dim_label(ref)
   paint_labels(ref, COLOR_OFFLINE)
-end
-
--- dim=false 时把所有标签恢复基色（恢复路径），dim=true 时整体降暗
-local function apply_dim(dim)
-  paint_labels(app.ui, dim and COLOR_OFFLINE or COLOR_TEXT)
 end
 
 local function make_label(parent, x, y, text)
@@ -774,13 +673,6 @@ local function compact_num(n)
   if text:sub(-3) == ".00" then text = text:sub(1, -4)
   elseif text:sub(-2) == ".0" then text = text:sub(1, -3) end
   return text .. suffix
-end
-
-local function compact_money(n)
-  if type(n) ~= "number" then return "--" end
-  if n >= 100 then return string.format("$%d", math.floor(n + 0.5)) end
-  if n >= 10 then return string.format("$%.1f", n) end
-  return string.format("$%.2f", n)
 end
 
 local function tool_label(id)
@@ -973,18 +865,6 @@ local function weekday_name(cal, local_epoch)
     if w >= 0 and w <= 6 then return WEEKDAY_ASCII[w + 1] end
   end
   return "---"
-end
-
-local function fmt_reset(ts)
-  local offset = local_time_offset()
-  if time and time.epoch2cal and type(ts) == "number" then
-    local ok, cal = pcall(time.epoch2cal, ts + offset)
-    if ok and type(cal) == "table" then
-      return string.format("%02d:%02d", cal.hour or 0, cal.min or 0)
-    end
-  end
-  local ok, text = pcall(function() return os.date("%H:%M", ts) end)
-  return ok and text or "--"
 end
 
 -- 圆环旁的重置倒计时，单位只取一个才放得进环右侧 24px（10 号字实测：45m 24px、23h 19px、6d 13px）：
@@ -1438,30 +1318,6 @@ local function status_color(status)
   if status == "error" then return COLOR_ERR end
   if status == "offline" then return COLOR_OFFLINE end
   return COLOR_OK
-end
-
--- 用量行：lv_bar 指示条按四档余额配色（>=80 绿 / >=50 蓝 / >=20 黄 / <20 红）；无窗口数据时置 0 + "--"
-local function render_usage_bar(label_ref, bar_ref, pct_ref, reset_ref, prefix, win, dim)
-  set_text(label_ref, prefix)
-  set_color(label_ref, COLOR_DIM)
-  if win == nil or bar_ref == nil then
-    if bar_ref ~= nil then
-      bar_set_value(bar_ref, 0)
-      set_indicator_color(bar_ref, COLOR_DIM)
-    end
-    set_text(pct_ref, "--")
-    set_color(pct_ref, COLOR_DIM)
-    set_text(reset_ref, "RST --")
-    set_color(reset_ref, COLOR_DIM)
-    return
-  end
-  local remaining = win.remainingPercent
-  bar_set_value(bar_ref, remaining)
-  set_indicator_color(bar_ref, dim and COLOR_OFFLINE or usage_color(remaining))
-  set_text(pct_ref, tostring(remaining) .. "%")
-  set_color(pct_ref, COLOR_BRIGHT)
-  set_text(reset_ref, "RST " .. fmt_reset(win.resetsAt))
-  set_color(reset_ref, COLOR_DIM)
 end
 
 function CODEX_MONITOR_APP.render_overview()
@@ -2298,8 +2154,8 @@ local function parse_count(value)
 end
 
 local function parse_totals(raw)
-  if type(raw) ~= "table" then return nil, nil end
-  return parse_count(raw.tokens), valid_number(raw.costUsd, 0)
+  if type(raw) ~= "table" then return nil end
+  return parse_count(raw.tokens)
 end
 
 local function normalize_token_monitor(raw)
@@ -2311,9 +2167,7 @@ local function normalize_token_monitor(raw)
     tm.active_tool_id = nil
     tm.rate = nil
     tm.rate_idle = true
-    tm.today_tokens, tm.today_cost = nil, nil
-    tm.last7_tokens, tm.last7_cost = nil, nil
-    tm.all_tokens, tm.all_cost = nil, nil
+    tm.today_tokens, tm.last7_tokens, tm.all_tokens = nil, nil, nil
     return
   end
   tm.available = raw.available == true
@@ -2333,9 +2187,6 @@ local function normalize_token_monitor(raw)
         if #id > 0 then
           table.insert(tm.tools, {
             id = id,
-            rank = valid_number(item.rank, 1, TOOL_SLOTS) or (#tm.tools + 1),
-            remainingPercent = valid_number(item.remainingPercent, 0, 100),
-            window = trunc_label(item.window) or "--",
             fiveHourPercent = valid_number(item.fiveHourPercent, 0, 100),
             sevenDayPercent = valid_number(item.sevenDayPercent, 0, 100),
             fiveHourResetsAt = valid_number(item.fiveHourResetsAt, 1),
@@ -2356,24 +2207,9 @@ local function normalize_token_monitor(raw)
     tm.rate = nil
     tm.rate_idle = true
   end
-  tm.today_tokens, tm.today_cost = parse_totals(raw.today)
-  tm.last7_tokens, tm.last7_cost = parse_totals(raw.last7)
-  tm.all_tokens, tm.all_cost = parse_totals(raw.allTime)
-end
-
-local function find_window(windows, duration)
-  if type(windows) ~= "table" then return nil end
-  for _, w in ipairs(windows) do
-    if type(w) == "table" and w.windowDurationMins == duration then
-      local remaining = valid_number(w.remainingPercent, 0, 100)
-      local resets = valid_number(w.resetsAt, 0)
-      if remaining ~= nil and resets ~= nil then
-        return { remainingPercent = remaining, resetsAt = resets }
-      end
-      return nil -- 窗口字段非法按缺失处理
-    end
-  end
-  return nil
+  tm.today_tokens = parse_totals(raw.today)
+  tm.last7_tokens = parse_totals(raw.last7)
+  tm.all_tokens = parse_totals(raw.allTime)
 end
 
 local function normalize_body(body)
@@ -2394,18 +2230,10 @@ local function normalize_body(body)
 
   local pt = body.primary_task
   if type(pt) == "table" then
-    codex.primary_task = {
-      title = trunc_label(pt.title),
-      status = valid_status(pt.status) or "idle",
-      model = trunc_label(pt.model),
-      contextPercent = valid_number(pt.contextPercent, 0, 100),
-      lastActiveAt = valid_number(pt.lastActiveAt, 0),
-    }
+    codex.primary_task = { lastActiveAt = valid_number(pt.lastActiveAt, 0) }
   else
     codex.primary_task = nil
   end
-
-  codex.other_active_task_count = valid_number(body.other_active_task_count, 0) or 0
 
   local activities = {}
   if type(body.activities) == "table" then
@@ -2425,10 +2253,6 @@ local function normalize_body(body)
   table.sort(activities, function(a, b) return a.at < b.at end)
   while #activities > 5 do table.remove(activities, 1) end
   st.activities = activities
-
-  local windows = (type(body.usage) == "table") and body.usage.windows or nil
-  st.usage.five_hour = find_window(windows, 300)
-  st.usage.seven_day = find_window(windows, 10080)
 
   st.last_update = valid_number(body.server_time, 0) or st.last_update
   st.offline = false

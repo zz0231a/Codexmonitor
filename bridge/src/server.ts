@@ -47,8 +47,6 @@ function publicTokenMonitor(snapshot: TokenMonitorSnapshot | null) {
     tools: value.tools.map((tool) => ({
       id: tool.id,
       rank: tool.rank,
-      remainingPercent: tool.remainingPercent,
-      window: tool.window,
       fiveHourPercent: tool.fiveHourPercent,
       sevenDayPercent: tool.sevenDayPercent,
       fiveHourResetsAt: publicCount(tool.fiveHourResetsAt),

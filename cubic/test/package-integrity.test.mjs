@@ -11,7 +11,7 @@ test("offline fixture causes an explicit offline marker", async () => {
 test("main.lua renders an explicit OFFLINE marker and dims stale data", async () => {
   const lua = await readFile("package/main.lua", "utf8");
   assert.match(lua, /OFFLINE/);
-  assert.match(lua, /apply_dim/);
+  assert.match(lua, /if dim then dim_label\(ui\) end/);
   // 恢复路径：成功快照后必须清掉离线标记
   assert.match(lua, /st\.offline\s*=\s*false/);
 });

@@ -2,13 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-test("token page ranks four dynamic slots and shows remaining reset windows", async () => {
+test("token page shows four dynamic slots with 5H/7D half rings", async () => {
   const lua = await readFile("package/main.lua", "utf8");
   assert.match(lua, /PAGE_COUNT\s*=\s*2/);
   assert.match(lua, /TOOL_SLOTS\s*=\s*4/);
   assert.match(lua, /function\s+CODEX_MONITOR_APP\.render_tokens\b/);
   assert.match(lua, /token_monitor/);
-  assert.match(lua, /remainingPercent/);
+  assert.match(lua, /render_half_ring\(slot\.arc_h5, slot\.pct_h5, tool\.fiveHourPercent, dim\)/);
+  assert.match(lua, /render_half_ring\(slot\.arc_d7, slot\.pct_d7, tool\.sevenDayPercent, dim\)/);
   assert.match(lua, /tm_slots/);
 });
 
@@ -31,7 +32,6 @@ test("token totals accept string counts and recover 32-bit overflow", async () =
 test("token page formats compact totals and keeps ASCII tool labels", async () => {
   const lua = await readFile("package/main.lua", "utf8");
   assert.match(lua, /function\s+compact_num\b/);
-  assert.match(lua, /function\s+compact_money\b/);
   assert.match(lua, /TOOL_LABEL/);
   assert.match(lua, /CODEX/);
   assert.match(lua, /WBUDDY/);
