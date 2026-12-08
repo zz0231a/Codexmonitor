@@ -106,17 +106,38 @@ curl http://127.0.0.1:8973/api/v1/status
 
 2026-12-04 实测：直传更新 `app.info` 并重启应用后，固件应用列表（`/api/system/state` 的 `current_app.version`）仍显示旧版本，推测记录的是控制台安装时的元数据（未查到固件文档确认）。需要它正确显示时，走上面的控制台安装流程（会清掉设备 `config.json`，安装后要回写）。
 
-Bridge 源码改动后需重启本机 Bridge 进程（先结束旧的 node 进程，再运行 `bridge\scripts\start-bridge.ps1`；它检测到已在监听时不会重复启动）。
+Bridge 源码改动、切换分支或换检出目录后，按下面「重启桥接」重启本机 Bridge。
 
 `deploy-dev.mjs` 只上传新增或改动的文件，不会删除设备上已从包里移除的文件。从包里删掉素材后，用设备控制台的 `DELETE /api/system/fs/remove?path=...` 或 DevTools 文件管理清掉设备上的旧文件。
 
 不要把该应用设为开机自启动，除非另外确认。
 
+## 重启桥接
+
+需要重启 Bridge 时（改了 `bridge/src`、改了 `config.json`、切换了分支或检出目录），运行：
+
+```powershell
+cd bridge
+powershell -File scripts\restart-bridge.ps1
+```
+
+脚本会结束所有正在运行的 Bridge 进程，经 WMI 用开机自启同一个启动器（`start-bridge-hidden.vbs`）重新拉起，并等到 `/api/v1/health` 回应后输出“桥接已重启”。15 秒内没有回应时返回失败，原因看 `bridge/logs/bridge-*.err.log` 与 `startup-launcher.log`。
+
+**不要**直接从终端、编辑器或 Claude 里用 `npm run start`、`start-bridge.ps1` 或 `Start-Process` 起常驻的 Bridge：那样 Bridge 是这些程序的子进程，程序关闭或更新重启时会被一起结束，副屏随之离线且不留错误日志（2026-12-05 Claude 桌面应用更新重启时发生过）。`npm run start` 只用于前台调试。
+
+经 WMI 启动的 Bridge，其父进程（wscript）会在启动完成后退出。确认 Bridge 已独立运行：
+
+```powershell
+Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object CommandLine -match 'main\.ts' | Select-Object ProcessId, ParentProcessId
+```
+
+`ParentProcessId` 对应的进程已不存在即为独立运行。电脑重启后由登录启动快捷方式拉起，不需要手动操作。
+
 ## 6. 网络策略
 
 本应用不修改 Windows 防火墙。若设备打不开 `8973`：
 
-- Bridge 未启动或只绑在 `127.0.0.1`
+- Bridge 未启动或只绑在 `127.0.0.1`。进程没了而错误日志为空、电脑也没重启过，多半是从某个程序里直接启动、随该程序退出被结束；用 `restart-bridge.ps1` 重启（见上文「重启桥接」）
 - Bridge 启动失败：`config.json` 不是合法 JSON（如多余逗号）或 `8973` 端口被占用时会直接退出，`start-bridge.ps1` 提示“没有在 8 秒内启动成功”，具体原因看 `bridge/logs/bridge-*.err.log`
 - 白名单未包含当前设备 IP
 - Windows 防火墙拦截了入站 8973
