@@ -32,6 +32,9 @@ export interface TokenMonitorTool {
   /** 鱼标签用：只认 5 小时（300 分钟 / session）和 7 天（10080 分钟 / weekly）。 */
   fiveHourPercent: number | null;
   sevenDayPercent: number | null;
+  /** 5 小时 / 7 天窗口的重置时间（epoch 秒，整数）；没有对应窗口或时间时为 null。圆环旁倒计时用。 */
+  fiveHourResetsAt: number | null;
+  sevenDayResetsAt: number | null;
   todayTokens: number | null;
   /** 最近 5 分钟平均每分钟 token（整数）；历史不足时偏低，没有增长为 0。 */
   tokensPerMin: number | null;
@@ -133,10 +136,10 @@ function isSevenDayWindow(window: Record<string, unknown>): boolean {
   return String(window.kind || "").trim().toLowerCase() === "weekly";
 }
 
-function quotaPercent(
+function quotaWindow(
   account: Record<string, unknown> | null,
   match: (window: Record<string, unknown>) => boolean,
-): number | null {
+): { percent: number; resetsAt: number | null } | null {
   if (!account) return null;
   const windows = Array.isArray(account.windows) ? account.windows : [];
   for (const raw of windows) {
@@ -145,7 +148,8 @@ function quotaPercent(
     if (!match(window)) continue;
     const remaining = finiteNumber(window.remainingPercent);
     if (remaining === null) continue;
-    return clampPercent(remaining);
+    const resetMs = parseTimeMs(window.resetsAt);
+    return { percent: clampPercent(remaining), resetsAt: resetMs === null ? null : Math.floor(resetMs / 1000) };
   }
   return null;
 }
@@ -460,13 +464,17 @@ export function projectTokenMonitor(
     const limitId = CLIENT_TO_LIMIT[id] ?? id;
     const account = pickAccount(limitAccounts.get(limitId) ?? []);
     const next = nextResetWindow(account, nowMs);
+    const fiveHour = quotaWindow(account, isFiveHourWindow);
+    const sevenDay = quotaWindow(account, isSevenDayWindow);
     return {
       id,
       rank: index + 1,
       remainingPercent: next?.remainingPercent ?? null,
       window: next?.window ?? "--",
-      fiveHourPercent: quotaPercent(account, isFiveHourWindow),
-      sevenDayPercent: quotaPercent(account, isSevenDayWindow),
+      fiveHourPercent: fiveHour?.percent ?? null,
+      sevenDayPercent: sevenDay?.percent ?? null,
+      fiveHourResetsAt: fiveHour?.resetsAt ?? null,
+      sevenDayResetsAt: sevenDay?.resetsAt ?? null,
       todayTokens: todayClients.get(id) ?? null,
       tokensPerMin: toolTokensPerMin(activity.state, id),
     };

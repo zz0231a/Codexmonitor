@@ -44,6 +44,8 @@ test("status token_monitor projection omits account identity", async () => {
   assert.equal(body.token_monitor.tools[0].todayTokens, 598305);
   assert.equal(body.token_monitor.tools[0].fiveHourPercent, 82);
   assert.equal(body.token_monitor.tools[0].sevenDayPercent, 78);
+  assert.equal(body.token_monitor.tools[0].fiveHourResetsAt, Date.parse("2026-09-21T06:21:29.000Z") / 1000);
+  assert.equal(body.token_monitor.tools[0].sevenDayResetsAt, Date.parse("2026-09-27T07:48:07.000Z") / 1000);
   assert.equal(body.token_monitor.activeToolId, null);
   assert.equal(body.token_monitor.allTime.tokens, "2235547008");
   assert.equal(body.token_monitor.today.tokens, 12889261);

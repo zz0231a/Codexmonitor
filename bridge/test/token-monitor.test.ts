@@ -27,14 +27,22 @@ test("ranks the top eight clients by all-time tokens and uses the next reset win
   assert.equal(snapshot.tools[0]?.window, "5H");
   assert.equal(snapshot.tools[0]?.fiveHourPercent, 82);
   assert.equal(snapshot.tools[0]?.sevenDayPercent, 78);
+  // 圆环旁倒计时：各窗口自己的重置时间，epoch 秒整数
+  assert.equal(snapshot.tools[0]?.fiveHourResetsAt, Date.parse("2026-09-21T06:21:29.000Z") / 1000);
+  assert.equal(snapshot.tools[0]?.sevenDayResetsAt, Date.parse("2026-09-27T07:48:07.000Z") / 1000);
   assert.equal(snapshot.tools[1]?.remainingPercent, 85);
   assert.equal(snapshot.tools[1]?.window, "7D");
   assert.equal(snapshot.tools[1]?.fiveHourPercent, null);
   assert.equal(snapshot.tools[1]?.sevenDayPercent, 85);
+  // 只有 7 天窗口的工具：5 小时重置时间为 null，不借用别的窗口
+  assert.equal(snapshot.tools[1]?.fiveHourResetsAt, null);
+  assert.equal(snapshot.tools[1]?.sevenDayResetsAt, Date.parse("2026-09-23T02:53:09.000Z") / 1000);
   assert.equal(snapshot.tools[2]?.remainingPercent, null);
   assert.equal(snapshot.tools[2]?.window, "--");
   assert.equal(snapshot.tools[2]?.fiveHourPercent, null);
   assert.equal(snapshot.tools[2]?.sevenDayPercent, null);
+  assert.equal(snapshot.tools[2]?.fiveHourResetsAt, null);
+  assert.equal(snapshot.tools[2]?.sevenDayResetsAt, null);
   assert.equal(snapshot.tools[3]?.remainingPercent, null);
   // 今日 per-client tokens：fixture today clients = codex/cursor/grok，其余为 null
   assert.equal(snapshot.tools[0]?.todayTokens, 598305);
