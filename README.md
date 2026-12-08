@@ -17,7 +17,7 @@
 | 左上 | 状态大字（WORKING / NEEDS USER / DONE / IDLE / ERROR / OFFLINE）与当前活跃 agent 名 |
 | 中上、右上 | 本地时钟（星期 / 时间 / 日期）、天气（固件内置天气服务） |
 | 任务栏 | 状态 + 说明：Codex 工作时显示其最近活动；其他 agent 工作时显示 `WORKING · CLAUDE active` 等 |
-| 用量环 | 4 个 agent 各一个圆环：上半圆 5 小时余量、下半圆 7 天余量，下方 `5H%/7D%`；按余量四档配色（≥80 绿、≥50 蓝、≥20 琥珀、其余红） |
+| 用量环 | 4 个 agent 各一个圆环：上半圆 5 小时余量、下半圆 7 天余量，环右侧两行 5H / 7D 重置倒计时（`Nd` / `Nh` / `Nm`），下方 `5H%/7D%`；按余量四档配色（≥80 绿、≥50 蓝、≥20 琥珀、其余红） |
 | 底栏 | 全机 RATE / TODAY / 7D / ALL token 汇总 |
 
 **第 2 页：Agent Tank 水族箱**
@@ -69,10 +69,10 @@ cd bridge
 npm ci
 copy config.example.json config.json   # 改 host 为 0.0.0.0，allow 填副屏 IP
 npm test
-npm run start
+npm run start                          # 前台调试用，关掉终端即停止
 ```
 
-浏览器打开 `http://127.0.0.1:8973/api/v1/health` 能看到 JSON 即可。
+浏览器打开 `http://127.0.0.1:8973/api/v1/health` 能看到 JSON 即可。常驻运行靠第 2 步的开机自启；改了 `bridge/src` 或配置后用 `powershell -File scripts\restart-bridge.ps1` 重启（Bridge 独立运行，不随终端或 Claude 等程序退出，见 [部署说明](docs/deployment.md)「重启桥接」）。
 
 **2. 接入 Codex 与开机自启**（会改 Codex 的 `hooks.json` / `config.toml` 和启动文件夹，可回滚）
 

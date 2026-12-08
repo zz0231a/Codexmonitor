@@ -41,7 +41,7 @@
 - 删除开发过程中废弃的部分（均可从 Git 历史找回）：
   - 设备包内未被引用的素材 40 个：`tm_c_*.png`（8）、`usage_5h/7d.png`、26×12 与 30×14 两种鱼形（各 15）。设备上的对应文件一并删除。
   - 设计迭代稿：`cubic/design-preview/` 下的截图、HTML 原型与 `main.lua.bak-device`，根目录 `mockups/`（约 4.9MB）。矢量图标源移到 `cubic/icon-src/`。
-  - 一次性脚本：`probe-glyphs.lua`、`probe-hidden.lua`、`probe-time.lua`、`diag-device.lua`、`make_tm_deepseek.py`、`render-tm-icons.html`、`tm-icon-sheet.png`、`bridge/scripts/restart-bridge.ps1`。
+  - 一次性脚本：`probe-glyphs.lua`、`probe-hidden.lua`、`probe-time.lua`、`diag-device.lua`、`make_tm_deepseek.py`、`render-tm-icons.html`、`tm-icon-sheet.png`、9 月的旧版 `bridge/scripts/restart-bridge.ps1`（12-08 另写新版，见上文“副屏离线”）。
   - 9 月的设计与计划文档 `docs/superpowers/`（6 条鱼、8 个槽位等旧方案，与现状冲突）。
   - `bridge/src/codex-protocol.ts` 里只会抛错、无调用方的 `connectCodex()`。
 - `make_fish.py` 只生成现用的 4 种体型。
