@@ -38,9 +38,9 @@ test("usage colors follow four remaining-percent tiers", async () => {
 
 test("tool icons stay at native 20px inside the 40px ring with circular clipping", async () => {
   const lua = await readFile("package/main.lua", "utf8");
-  assert.match(lua, /slot\.img = make_img\(p1, cx - 10, ring_y \+ 10, 20, 20\)/);
-  assert.match(lua, /slot\.arc_h5 = make_arc\(p1, cx - 20, ring_y, 40, 4,/);
-  assert.match(lua, /slot\.arc_d7 = make_arc\(p1, cx - 20, ring_y, 40, 4,/);
+  assert.match(lua, /slot\.img = make_img\(p1, rc - 10, ring_y \+ 10, 20, 20\)/);
+  assert.match(lua, /slot\.arc_h5 = make_arc\(p1, rc - 20, ring_y, 40, 4,/);
+  assert.match(lua, /slot\.arc_d7 = make_arc\(p1, rc - 20, ring_y, 40, 4,/);
   assert.doesNotMatch(lua, /lv_img_set_zoom\(slot\.img/);
   assert.match(lua, /lv_obj_set_style_clip_corner\(slot\.img, true/);
   assert.match(lua, /LV_RADIUS_CIRCLE/);
