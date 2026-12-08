@@ -40,7 +40,10 @@ npm run start -- --fixture test/fixtures/app-server-snapshot.json
 ```powershell
 powershell -File scripts/install-startup.ps1    # 创建启动文件夹快捷方式
 powershell -File scripts/uninstall-startup.ps1  # 只移除本应用创建的快捷方式
+powershell -File scripts/restart-bridge.ps1     # 重启：结束旧进程，经 WMI 独立拉起并等健康检查
 ```
+
+常驻运行请用上面的快捷方式或 `restart-bridge.ps1`。`npm run start` 起的 Bridge 是当前终端的子进程，终端（或 Claude 等宿主程序）退出时会被一起结束，只适合前台调试。
 
 Codex Hook 安装（会改 `hooks.json` / `config.toml`，执行前需确认）：
 
