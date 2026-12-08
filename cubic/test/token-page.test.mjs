@@ -69,9 +69,11 @@ test("each tool ring is split into a 5H top half and a 7D bottom half", async ()
 
 test("ring percentages read as 5H/7D with a percent sign and dashes when missing", async () => {
   const lua = await readFile("package/main.lua", "utf8");
-  assert.match(lua, /slot\.pct_h5 = make_pct_part\(x, 35, TEXT_ALIGN_RIGHT, "--"\)/);
-  assert.match(lua, /slot\.pct_slash = make_pct_part\(x \+ 35, 6, TEXT_ALIGN_CENTER, "\/"\)/);
-  assert.match(lua, /slot\.pct_d7 = make_pct_part\(x \+ 41, 35, TEXT_ALIGN_LEFT, "--"\)/);
+  // 以环心 rc 为界：“/”居中在环心下方，左段右对齐、右段左对齐
+  assert.match(lua, /slot\.pct_h5 = make_pct_part\(rc - 38, 35, TEXT_ALIGN_RIGHT, "--"\)/);
+  assert.match(lua, /slot\.pct_slash = make_pct_part\(rc - 3, 6, TEXT_ALIGN_CENTER, "\/"\)/);
+  assert.match(lua, /slot\.pct_d7 = make_pct_part\(rc \+ 3, 35, TEXT_ALIGN_LEFT, "--"\)/);
+  assert.match(lua, /slot\.name = make_label\(p1, rc - 38, ring_y \+ 60, "--"\)/);
   assert.match(lua, /pct == nil and "--" or \(tostring\(math\.floor\(pct \+ 0\.5\)\) \.\. "%"\)/);
   assert.match(lua, /local TEXT_ALIGN_LEFT = rawget\(_G, "LV_TEXT_ALIGN_LEFT"\)/);
 });
@@ -80,11 +82,15 @@ test("each ring shows 5H and 7D reset countdowns beside its upper and lower half
   const lua = await readFile("package/main.lua", "utf8");
   assert.match(lua, /fiveHourResetsAt = valid_number\(item\.fiveHourResetsAt, 1\)/);
   assert.match(lua, /sevenDayResetsAt = valid_number\(item\.sevenDayResetsAt, 1\)/);
-  // 环右侧、上下半圆高度，8 号字，宽 20 不越过格右缘
-  assert.match(lua, /make_label\(p1, cx \+ 18, y, ""\)/);
-  assert.match(lua, /slot\.reset_h5 = make_reset_label\(ring_y \+ 3\)/);
+  // 环右侧、上下半圆高度，10 号字，宽 24 正好到格右缘（环心左移 5px 腾出位置）
+  assert.match(lua, /local rc = cx - 5/);
+  assert.match(lua, /make_label\(p1, rc \+ 19, y, ""\)/);
+  const resetFn = (lua.split(/local function make_reset_label\b/)[1] ?? "").split(/\n    end\n/)[0];
+  assert.match(resetFn, /set_font\(ref, FONT_10\)/);
+  assert.match(resetFn, /set_width\(ref, 24\)/);
+  assert.match(lua, /slot\.reset_h5 = make_reset_label\(ring_y \+ 2\)/);
   assert.match(lua, /slot\.reset_d7 = make_reset_label\(ring_y \+ 27\)/);
-  // 以桥接时间计算，单位只取一个（设备实测 8 号字最宽 "45m" 18px）
+  // 以桥接时间计算，单位只取一个（设备实测 10 号字最宽 "45m" 24px）
   assert.match(lua, /fmt_countdown\(tool\.fiveHourResetsAt, st\.last_update\)/);
   assert.match(lua, /fmt_countdown\(tool\.sevenDayResetsAt, st\.last_update\)/);
   const fn = (lua.split(/local function fmt_countdown\b/)[1] ?? "").split(/\nend\n/)[0];

@@ -987,7 +987,7 @@ local function fmt_reset(ts)
   return ok and text or "--"
 end
 
--- 圆环旁的重置倒计时，单位只取一个才放得进环右侧 18px（8 号字实测：45m 18px、23h 15px、6d 10px）：
+-- 圆环旁的重置倒计时，单位只取一个才放得进环右侧 24px（10 号字实测：45m 24px、23h 19px、6d 13px）：
 -- 不少于 1 天 "Nd"，不少于 1 小时 "Nh"，否则 "Nm"；向下取整。时间已过、未知或没有服务器时间时为空。
 -- now 用桥接的 server_time，不依赖设备自己的时钟。
 local function fmt_countdown(resets_at, now)
@@ -1092,27 +1092,30 @@ local function build_ui()
   for i = 1, TOOL_SLOTS do
     local x = 8 + (i - 1) * 76
     local cx = x + 38
+    -- 环心左移 5px，给右侧 10 号字倒计时腾出 24px（实测最宽 "45m" 24px）；环下百分比与名称跟着环走
+    local rc = cx - 5
     local ring_y = 126
     local slot = {}
-    slot.arc_h5 = make_arc(p1, cx - 20, ring_y, 40, 4, RING_H5_START, RING_H5_END)
-    slot.arc_d7 = make_arc(p1, cx - 20, ring_y, 40, 4, RING_D7_START, RING_D7_END, ARC_MODE_REVERSE)
+    slot.arc_h5 = make_arc(p1, rc - 20, ring_y, 40, 4, RING_H5_START, RING_H5_END)
+    slot.arc_d7 = make_arc(p1, rc - 20, ring_y, 40, 4, RING_D7_START, RING_D7_END, ARC_MODE_REVERSE)
     -- 重置倒计时：环右侧，上半圆高度放 5 小时、下半圆高度放 7 天。
-    -- 距环心上下 12px 处圆环外沿在 cx+16，标签从 cx+18 起不压弧；宽 20 到格右缘（第 4 格即面板右缘）。
+    -- 标签行距环心 7~18px，该范围内圆环外沿最远到 rc+19，标签从 rc+19 起不压弧；
+    -- 宽 24 正好到格右缘（第 4 格即面板右缘），离下一格圆环还有 13px。
     local function make_reset_label(y)
-      local ref = make_label(p1, cx + 18, y, "")
-      set_font(ref, FONT_8)
-      set_width(ref, 20)
+      local ref = make_label(p1, rc + 19, y, "")
+      set_font(ref, FONT_10)
+      set_width(ref, 24)
       set_align(ref, TEXT_ALIGN_LEFT)
       return ref
     end
-    slot.reset_h5 = make_reset_label(ring_y + 3)
+    slot.reset_h5 = make_reset_label(ring_y + 2)
     slot.reset_d7 = make_reset_label(ring_y + 27)
-    slot.letter = make_label(p1, cx - 20, ring_y + 11, "-")
+    slot.letter = make_label(p1, rc - 20, ring_y + 11, "-")
     set_font(slot.letter, FONT_16)
     set_width(slot.letter, 40)
     set_align(slot.letter, TEXT_ALIGN_CENTER)
-    -- 图标左上角 (cx-10, ring_y+10)，圆心与环心重合
-    slot.img = make_img(p1, cx - 10, ring_y + 10, 20, 20)
+    -- 图标左上角 (rc-10, ring_y+10)，圆心与环心重合
+    slot.img = make_img(p1, rc - 10, ring_y + 10, 20, 20)
     if slot.img ~= nil then
       -- 圆形裁切四角
       pcall(function()
@@ -1123,7 +1126,7 @@ local function build_ui()
         elseif lv and lv.obj_set_style_clip_corner then lv.obj_set_style_clip_corner(slot.img, true, 0) end
       end)
     end
-    -- “5小时/周”两段百分比：以格心 cx 处的“/”为界，左段右对齐、右段左对齐，各自按档位着色
+    -- “5小时/周”两段百分比：以环心 rc 处的“/”为界，左段右对齐、右段左对齐，各自按档位着色
     local function make_pct_part(px, w, align, text)
       local ref = make_label(p1, px, ring_y + 44, text)
       set_font(ref, FONT_12)
@@ -1131,10 +1134,10 @@ local function build_ui()
       set_align(ref, align)
       return ref
     end
-    slot.pct_h5 = make_pct_part(x, 35, TEXT_ALIGN_RIGHT, "--")
-    slot.pct_slash = make_pct_part(x + 35, 6, TEXT_ALIGN_CENTER, "/")
-    slot.pct_d7 = make_pct_part(x + 41, 35, TEXT_ALIGN_LEFT, "--")
-    slot.name = make_label(p1, x, ring_y + 60, "--")
+    slot.pct_h5 = make_pct_part(rc - 38, 35, TEXT_ALIGN_RIGHT, "--")
+    slot.pct_slash = make_pct_part(rc - 3, 6, TEXT_ALIGN_CENTER, "/")
+    slot.pct_d7 = make_pct_part(rc + 3, 35, TEXT_ALIGN_LEFT, "--")
+    slot.name = make_label(p1, rc - 38, ring_y + 60, "--")
     set_font(slot.name, FONT_10)
     set_width(slot.name, 76)
     set_align(slot.name, TEXT_ALIGN_CENTER)
