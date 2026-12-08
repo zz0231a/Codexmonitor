@@ -75,3 +75,21 @@ test("ring percentages read as 5H/7D with a percent sign and dashes when missing
   assert.match(lua, /pct == nil and "--" or \(tostring\(math\.floor\(pct \+ 0\.5\)\) \.\. "%"\)/);
   assert.match(lua, /local TEXT_ALIGN_LEFT = rawget\(_G, "LV_TEXT_ALIGN_LEFT"\)/);
 });
+
+test("each ring shows 5H and 7D reset countdowns beside its upper and lower half", async () => {
+  const lua = await readFile("package/main.lua", "utf8");
+  assert.match(lua, /fiveHourResetsAt = valid_number\(item\.fiveHourResetsAt, 1\)/);
+  assert.match(lua, /sevenDayResetsAt = valid_number\(item\.sevenDayResetsAt, 1\)/);
+  // 环右侧、上下半圆高度，8 号字，宽 20 不越过格右缘
+  assert.match(lua, /make_label\(p1, cx \+ 18, y, ""\)/);
+  assert.match(lua, /slot\.reset_h5 = make_reset_label\(ring_y \+ 3\)/);
+  assert.match(lua, /slot\.reset_d7 = make_reset_label\(ring_y \+ 27\)/);
+  // 以桥接时间计算，单位只取一个（设备实测 8 号字最宽 "45m" 18px）
+  assert.match(lua, /fmt_countdown\(tool\.fiveHourResetsAt, st\.last_update\)/);
+  assert.match(lua, /fmt_countdown\(tool\.sevenDayResetsAt, st\.last_update\)/);
+  const fn = (lua.split(/local function fmt_countdown\b/)[1] ?? "").split(/\nend\n/)[0];
+  assert.match(fn, /left >= 86400 then return .*"d"/);
+  assert.match(fn, /left >= 3600 then return .*"h"/);
+  assert.match(fn, /"m"/);
+  assert.match(fn, /if left <= 0 then return "" end/);
+});

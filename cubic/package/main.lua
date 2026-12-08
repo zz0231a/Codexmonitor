@@ -987,6 +987,18 @@ local function fmt_reset(ts)
   return ok and text or "--"
 end
 
+-- 圆环旁的重置倒计时，单位只取一个才放得进环右侧 18px（8 号字实测：45m 18px、23h 15px、6d 10px）：
+-- 不少于 1 天 "Nd"，不少于 1 小时 "Nh"，否则 "Nm"；向下取整。时间已过、未知或没有服务器时间时为空。
+-- now 用桥接的 server_time，不依赖设备自己的时钟。
+local function fmt_countdown(resets_at, now)
+  if type(resets_at) ~= "number" or type(now) ~= "number" or now <= 0 then return "" end
+  local left = resets_at - now
+  if left <= 0 then return "" end
+  if left >= 86400 then return tostring(math.floor(left / 86400)) .. "d" end
+  if left >= 3600 then return tostring(math.floor(left / 3600)) .. "h" end
+  return tostring(math.max(1, math.floor(left / 60))) .. "m"
+end
+
 local function build_ui()
   local ui = app.ui
   set_bg(app.root, COLOR_BG)
@@ -1084,6 +1096,17 @@ local function build_ui()
     local slot = {}
     slot.arc_h5 = make_arc(p1, cx - 20, ring_y, 40, 4, RING_H5_START, RING_H5_END)
     slot.arc_d7 = make_arc(p1, cx - 20, ring_y, 40, 4, RING_D7_START, RING_D7_END, ARC_MODE_REVERSE)
+    -- 重置倒计时：环右侧，上半圆高度放 5 小时、下半圆高度放 7 天。
+    -- 距环心上下 12px 处圆环外沿在 cx+16，标签从 cx+18 起不压弧；宽 20 到格右缘（第 4 格即面板右缘）。
+    local function make_reset_label(y)
+      local ref = make_label(p1, cx + 18, y, "")
+      set_font(ref, FONT_8)
+      set_width(ref, 20)
+      set_align(ref, TEXT_ALIGN_LEFT)
+      return ref
+    end
+    slot.reset_h5 = make_reset_label(ring_y + 3)
+    slot.reset_d7 = make_reset_label(ring_y + 27)
     slot.letter = make_label(p1, cx - 20, ring_y + 11, "-")
     set_font(slot.letter, FONT_16)
     set_width(slot.letter, 40)
@@ -1551,6 +1574,8 @@ function CODEX_MONITOR_APP.render_tokens()
       render_half_ring(slot.arc_h5, slot.pct_h5, nil, dim)
       render_half_ring(slot.arc_d7, slot.pct_d7, nil, dim)
       set_color(slot.pct_slash, COLOR_DIM)
+      set_text(slot.reset_h5, "")
+      set_text(slot.reset_d7, "")
       set_text(slot.letter, "-")
       set_color(slot.letter, COLOR_DIM)
       set_visible(slot.letter, true)
@@ -1562,6 +1587,10 @@ function CODEX_MONITOR_APP.render_tokens()
       render_half_ring(slot.arc_h5, slot.pct_h5, tool.fiveHourPercent, dim)
       render_half_ring(slot.arc_d7, slot.pct_d7, tool.sevenDayPercent, dim)
       set_color(slot.pct_slash, dim and COLOR_OFFLINE or COLOR_DIM)
+      set_text(slot.reset_h5, fmt_countdown(tool.fiveHourResetsAt, st.last_update))
+      set_text(slot.reset_d7, fmt_countdown(tool.sevenDayResetsAt, st.last_update))
+      set_color(slot.reset_h5, dim and COLOR_OFFLINE or COLOR_DIM)
+      set_color(slot.reset_d7, dim and COLOR_OFFLINE or COLOR_DIM)
       local name = tool_label(tool.id)
       local shown_img = false
       local has_icon = tm_has_icon(tool.id)
@@ -2306,6 +2335,8 @@ local function normalize_token_monitor(raw)
             window = trunc_label(item.window) or "--",
             fiveHourPercent = valid_number(item.fiveHourPercent, 0, 100),
             sevenDayPercent = valid_number(item.sevenDayPercent, 0, 100),
+            fiveHourResetsAt = valid_number(item.fiveHourResetsAt, 1),
+            sevenDayResetsAt = valid_number(item.sevenDayResetsAt, 1),
             todayTokens = valid_number(item.todayTokens, 0),
             tokensPerMin = valid_number(item.tokensPerMin, 0), -- 最近 5 分钟平均，鱼速用
           })
