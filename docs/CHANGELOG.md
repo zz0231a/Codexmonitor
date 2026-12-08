@@ -4,6 +4,15 @@
 
 ## 2026-12-08
 
+### 精简冗余代码
+
+- **设备端 `main.lua`**（2592 → 2416 行）：
+  - 删除从未调用的函数：旧进度条版的 `render_usage_bar`、`make_bar`、`set_indicator_color`、`fmt_reset`，以及 `make_float`、`apply_dim`、`cancel_timer`、`compact_money`；删除未用的 `FONT_14`。删除后复查无新的死代码。
+  - 不再解析屏幕上不显示的字段：Codex 自身的 `usage.windows`（连同 `find_window`）、费用金额、各工具的 `rank` / `remainingPercent` / `window`、`primary_task` 除 `lastActiveAt` 以外的字段、`other_active_task_count`。
+- **桥接**：删除各工具的 `remainingPercent` / `window` 字段及只为它们服务的 `nextResetWindow`、`windowLabel`（约 50 行，含 Kimi 月度额度的特殊规则）。它们服务于拆分前的单个整圆环，现已无人使用。公开接口只减字段，`schemaVersion` 仍为 1。
+- **保留**：约 70 处 `elseif lv and lv.xxx` 旧式固件接口兜底分支（固件升级时的退路）；桥接发出的费用、任务标题等字段（发送成本极低，留给以后的界面）。
+- **测试**：引用已删代码的断言改为验证现行行为，并新增“不再解析已删字段”“工具不再带 remainingPercent / window”的断言。桥接 78/78（含 `--noUnusedLocals --noUnusedParameters` 编译检查）、设备端 63/63。
+
 ### 圆环旁显示重置倒计时
 
 - **追加（字号调大）**：倒计时由 8 号字改为 10 号字（实测最宽 `45m` 24px）。环右侧原只有 18px，为此把圆环、图标在格内左移 5px，环下百分比与名称随环心对齐，倒计时列宽 24px，第 4 格正好到面板右缘，相邻圆环间仍有 13px。

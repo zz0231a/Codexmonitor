@@ -23,27 +23,24 @@ test("ranks the top eight clients by all-time tokens and uses the next reset win
   assert.equal(snapshot.stale, false);
   assert.deepEqual(snapshot.tools.map((tool) => tool.id), ["codex", "cursor", "workbuddy", "kimi", "grok", "claude"]);
   assert.deepEqual(snapshot.tools.map((tool) => tool.rank), [1, 2, 3, 4, 5, 6]);
-  assert.equal(snapshot.tools[0]?.remainingPercent, 82);
-  assert.equal(snapshot.tools[0]?.window, "5H");
   assert.equal(snapshot.tools[0]?.fiveHourPercent, 82);
   assert.equal(snapshot.tools[0]?.sevenDayPercent, 78);
   // 圆环旁倒计时：各窗口自己的重置时间，epoch 秒整数
   assert.equal(snapshot.tools[0]?.fiveHourResetsAt, Date.parse("2026-09-21T06:21:29.000Z") / 1000);
   assert.equal(snapshot.tools[0]?.sevenDayResetsAt, Date.parse("2026-09-27T07:48:07.000Z") / 1000);
-  assert.equal(snapshot.tools[1]?.remainingPercent, 85);
-  assert.equal(snapshot.tools[1]?.window, "7D");
   assert.equal(snapshot.tools[1]?.fiveHourPercent, null);
   assert.equal(snapshot.tools[1]?.sevenDayPercent, 85);
   // 只有 7 天窗口的工具：5 小时重置时间为 null，不借用别的窗口
   assert.equal(snapshot.tools[1]?.fiveHourResetsAt, null);
   assert.equal(snapshot.tools[1]?.sevenDayResetsAt, Date.parse("2026-09-23T02:53:09.000Z") / 1000);
-  assert.equal(snapshot.tools[2]?.remainingPercent, null);
-  assert.equal(snapshot.tools[2]?.window, "--");
   assert.equal(snapshot.tools[2]?.fiveHourPercent, null);
   assert.equal(snapshot.tools[2]?.sevenDayPercent, null);
   assert.equal(snapshot.tools[2]?.fiveHourResetsAt, null);
   assert.equal(snapshot.tools[2]?.sevenDayResetsAt, null);
-  assert.equal(snapshot.tools[3]?.remainingPercent, null);
+  assert.equal(snapshot.tools[3]?.fiveHourPercent, null);
+  // 旧单环的 remainingPercent / window 已移除（2026-12-08），不应再出现
+  assert.equal("remainingPercent" in (snapshot.tools[0] ?? {}), false);
+  assert.equal("window" in (snapshot.tools[0] ?? {}), false);
   // 今日 per-client tokens：fixture today clients = codex/cursor/grok，其余为 null
   assert.equal(snapshot.tools[0]?.todayTokens, 598305);
   assert.equal(snapshot.tools[1]?.todayTokens, 1207535);
@@ -51,7 +48,7 @@ test("ranks the top eight clients by all-time tokens and uses the next reset win
   assert.equal(snapshot.tools[4]?.todayTokens, 11083421);
 });
 
-test("skips unused 100% windows when a tighter quota exists", async () => {
+test("5H/7D come from their own windows and a monthly billing window never leaks into the rings", async () => {
   const hub = clone(await loadHub()) as {
     devices: { aipc: { limits: { providers: Array<Record<string, unknown>> } } };
   };
@@ -67,10 +64,10 @@ test("skips unused 100% windows when a tighter quota exists", async () => {
   });
   const { snapshot } = projectTokenMonitor(hub, { deviceId: "aipc" }, NOW);
   const kimi = snapshot.tools.find((tool) => tool.id === "kimi");
-  assert.equal(kimi?.remainingPercent, 73);
-  assert.equal(kimi?.window, "MO");
   assert.equal(kimi?.fiveHourPercent, 100);
   assert.equal(kimi?.sevenDayPercent, 100);
+  assert.equal(kimi?.fiveHourResetsAt, Date.parse("2026-09-21T06:00:00.000Z") / 1000);
+  assert.equal(kimi?.sevenDayResetsAt, Date.parse("2026-09-28T02:00:00.000Z") / 1000);
 });
 
 test("replaces a lower slot when another client overtakes it", async () => {
@@ -80,7 +77,7 @@ test("replaces a lower slot when another client overtakes it", async () => {
   const { snapshot } = projectTokenMonitor(hub, { deviceId: "aipc" }, NOW);
   assert.deepEqual(snapshot.tools.map((tool) => tool.id), ["codex", "cursor", "workbuddy", "claude", "grok", "kimi"]);
   assert.equal(snapshot.tools[3]?.id, "claude");
-  assert.equal(snapshot.tools[3]?.window, "--");
+  assert.equal(snapshot.tools[3]?.fiveHourPercent, null);
 });
 
 test("does not leak account identity into the projection", async () => {
@@ -120,7 +117,7 @@ test("aggregates allTime today and clients across hub devices", async () => {
   assert.equal(snapshot.allTime?.tokens, 2235547008 + 400000000);
   assert.equal(snapshot.today?.tokens, 12889261 + 1000);
   assert.equal(snapshot.tools.find((tool) => tool.id === "kimi")?.todayTokens, 1000);
-  assert.equal(snapshot.tools[0]?.remainingPercent, 82);
+  assert.equal(snapshot.tools[0]?.fiveHourPercent, 82);
 });
 
 test("marks a snapshot stale after twelve minutes", async () => {
@@ -194,7 +191,7 @@ test("reader loads hub-devices.json from the given directory", async () => {
   const reader = createTokenMonitorReader({ dir, now: () => NOW });
   const snapshot = reader.poll();
   assert.equal(snapshot.tools[0]?.id, "codex");
-  assert.equal(snapshot.tools[0]?.remainingPercent, 82);
+  assert.equal(snapshot.tools[0]?.fiveHourPercent, 82);
 });
 
 test("include list keeps only subscription tools but totals stay machine-wide", async () => {

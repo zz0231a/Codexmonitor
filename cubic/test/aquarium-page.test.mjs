@@ -137,7 +137,6 @@ test("fish turn around at tank edges and logo trails the tail", async () => {
   assert.match(lua, /aq_swim_step\(dt, i\)/); // 每条鱼按自己工具的速率
   assert.match(lua, /aq_anim_x\(slotf\.img,\s*from,\s*to,\s*ms/); // 只动画鱼身
   assert.match(lua, /math\.floor\(x\s*\/\s*4\)\s*\*\s*4/); // logo 和百分比按 4px 跟随
-  assert.match(lua, /make_float/);
   assert.doesNotMatch(lua, /aq_anim_tag/);
 });
 

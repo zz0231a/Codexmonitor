@@ -26,10 +26,7 @@ export interface TokenMonitorTotals {
 export interface TokenMonitorTool {
   id: string;
   rank: number;
-  /** 圆环用：下一次重置的那一档，可能是月度等非 5H/7D 窗口。 */
-  remainingPercent: number | null;
-  window: string;
-  /** 鱼标签用：只认 5 小时（300 分钟 / session）和 7 天（10080 分钟 / weekly）。 */
+  /** 圆环上下半圆与鱼标签用：只认 5 小时（300 分钟 / session）和 7 天（10080 分钟 / weekly）。 */
   fiveHourPercent: number | null;
   sevenDayPercent: number | null;
   /** 5 小时 / 7 天窗口的重置时间（epoch 秒，整数）；没有对应窗口或时间时为 null。圆环旁倒计时用。 */
@@ -154,18 +151,6 @@ function quotaWindow(
   return null;
 }
 
-function windowLabel(window: Record<string, unknown>): string {
-  const minutes = windowMinutesOf(window);
-  if (minutes === 300) return "5H";
-  if (minutes === 10080) return "7D";
-  const kind = String(window.kind || "").trim().toLowerCase();
-  if (kind === "session") return "5H";
-  if (kind === "weekly") return "WKLY";
-  if (kind === "daily") return "DAY";
-  if (kind === "billing") return "MO";
-  return "LEFT";
-}
-
 function periodTotals(period: unknown): TokenMonitorTotals | null {
   const record = asRecord(period);
   if (!record) return null;
@@ -257,38 +242,6 @@ function pickAccount(accounts: Record<string, unknown>[]): Record<string, unknow
     return bAt - aAt;
   });
   return ranked[0] ?? null;
-}
-
-function nextResetWindow(account: Record<string, unknown> | null, nowMs: number): { remainingPercent: number; window: string } | null {
-  if (!account) return null;
-  const windows = Array.isArray(account.windows) ? account.windows : [];
-  const candidates: { remainingPercent: number; window: string; resetAt: number | null }[] = [];
-  for (const raw of windows) {
-    const window = asRecord(raw);
-    if (!window) continue;
-    if (window.showMeter === false) continue;
-    const remaining = finiteNumber(window.remainingPercent);
-    if (remaining === null) continue;
-    candidates.push({
-      remainingPercent: clampPercent(remaining),
-      window: windowLabel(window),
-      resetAt: parseTimeMs(window.resetsAt),
-    });
-  }
-  if (candidates.length === 0) return null;
-  // 5H/7D 可能是 100% 未用的速率窗口；只要还有未满窗口（如 Kimi 月度），就不要用满额窗口冒充用量。
-  const used = candidates.filter((item) => item.remainingPercent < 100);
-  const pool = used.length > 0 ? used : candidates;
-  const future = pool
-    .filter((item) => item.resetAt !== null && item.resetAt >= nowMs - 30_000)
-    .sort((a, b) => (a.resetAt ?? 0) - (b.resetAt ?? 0));
-  const chosen = future[0] ?? [...pool].sort((a, b) => {
-    if (a.resetAt === null && b.resetAt === null) return 0;
-    if (a.resetAt === null) return 1;
-    if (b.resetAt === null) return -1;
-    return a.resetAt - b.resetAt;
-  })[0];
-  return chosen ? { remainingPercent: chosen.remainingPercent, window: chosen.window } : null;
 }
 
 function nextRate(
@@ -463,14 +416,11 @@ export function projectTokenMonitor(
   const tools: TokenMonitorTool[] = ranked.map(([id, _tokens], index) => {
     const limitId = CLIENT_TO_LIMIT[id] ?? id;
     const account = pickAccount(limitAccounts.get(limitId) ?? []);
-    const next = nextResetWindow(account, nowMs);
     const fiveHour = quotaWindow(account, isFiveHourWindow);
     const sevenDay = quotaWindow(account, isSevenDayWindow);
     return {
       id,
       rank: index + 1,
-      remainingPercent: next?.remainingPercent ?? null,
-      window: next?.window ?? "--",
       fiveHourPercent: fiveHour?.percent ?? null,
       sevenDayPercent: sevenDay?.percent ?? null,
       fiveHourResetsAt: fiveHour?.resetsAt ?? null,
