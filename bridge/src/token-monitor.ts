@@ -1,6 +1,7 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 const TOP_N = 8;
 const STALE_AFTER_MS = 12 * 60 * 1000;
@@ -458,6 +459,75 @@ function readJsonFile(filePath: string): unknown {
   }
 }
 
+const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/**
+ * Token Monitor 0.109 起把 hub-devices.json 拆进 hub-devices.sqlite 的 hub_records 表：
+ * 每行 (name, part, value)，name 与 part 都是 JSON 数组，拼起来是 value 在原 JSON 里的路径。
+ * 浅层行是“外壳”（子对象留空），深层行再填进去，所以按路径由短到长写回即可还原原结构。
+ */
+export function rebuildHubRecords(
+  rows: Iterable<{ name: unknown; part: unknown; value: unknown }>,
+): unknown {
+  const entries: { path: (string | number)[]; value: unknown }[] = [];
+  for (const row of rows) {
+    try {
+      const name: unknown = JSON.parse(String(row.name));
+      const part: unknown = JSON.parse(String(row.part));
+      if (!Array.isArray(name) || !Array.isArray(part)) continue;
+      const fullPath = [...name, ...part];
+      if (!fullPath.every((key) => typeof key === "number" || (typeof key === "string" && !UNSAFE_KEYS.has(key)))) continue;
+      entries.push({ path: fullPath as (string | number)[], value: JSON.parse(String(row.value)) });
+    } catch {
+      // 单行损坏不影响其余数据
+    }
+  }
+  entries.sort((a, b) => a.path.length - b.path.length);
+
+  let root: unknown = null;
+  for (const { path: keys, value } of entries) {
+    if (keys.length === 0) {
+      root = value;
+      continue;
+    }
+    if (root === null || typeof root !== "object") root = typeof keys[0] === "number" ? [] : {};
+    let cursor = root as Record<string | number, unknown>;
+    for (let i = 0; i < keys.length - 1; i += 1) {
+      const key = keys[i]!;
+      let next = cursor[key];
+      if (next === null || typeof next !== "object") {
+        next = typeof keys[i + 1] === "number" ? [] : {};
+        cursor[key] = next;
+      }
+      cursor = next as Record<string | number, unknown>;
+    }
+    cursor[keys[keys.length - 1]!] = value;
+  }
+  return root;
+}
+
+const HUB_SQLITE_QUERY =
+  "SELECT name, part, value FROM hub_records WHERE name = '[]' OR name LIKE '[\"devices\",%'";
+
+/** 文件不存在返回 undefined（交给旧版 JSON）；存在但读不出返回 null。只读打开，读完即关，不阻塞 Token Monitor 写入。 */
+function readHubSqlite(filePath: string): unknown {
+  if (!existsSync(filePath)) return undefined;
+  let db: DatabaseSync | null = null;
+  try {
+    db = new DatabaseSync(filePath, { readOnly: true, timeout: 2000 });
+    const rows = db.prepare(HUB_SQLITE_QUERY).all() as { name: unknown; part: unknown; value: unknown }[];
+    return rebuildHubRecords(rows);
+  } catch {
+    return null;
+  } finally {
+    try {
+      db?.close();
+    } catch {
+      // 已关闭或未打开
+    }
+  }
+}
+
 export function createTokenMonitorReader(options: {
   dir?: string;
   now?: () => number;
@@ -471,7 +541,9 @@ export function createTokenMonitorReader(options: {
   return {
     dir,
     poll(): TokenMonitorSnapshot {
-      const hub = readJsonFile(path.join(dir, "hub-devices.json"));
+      // 0.109 起是 SQLite；旧版 Token Monitor 仍是 JSON
+      const fromSqlite = readHubSqlite(path.join(dir, "hub-devices.sqlite"));
+      const hub = fromSqlite === undefined ? readJsonFile(path.join(dir, "hub-devices.json")) : fromSqlite;
       if (hub === null) {
         rateState = null;
         activityState = null;

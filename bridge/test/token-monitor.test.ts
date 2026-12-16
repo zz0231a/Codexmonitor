@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { createTokenMonitorReader, projectTokenMonitor } from "../src/token-monitor.js";
+import { DatabaseSync } from "node:sqlite";
+import { createTokenMonitorReader, projectTokenMonitor, rebuildHubRecords } from "../src/token-monitor.js";
 
 const NOW = Date.parse("2026-09-21T03:00:00.000Z");
 const FIXTURE_URL = new URL("./fixtures/token-monitor-hub.json", import.meta.url);
@@ -259,4 +260,60 @@ test("each tool gets its own five-minute average rate for fish speed", async () 
   clients.cursor = 10;
   const fifth = projectTokenMonitor(hub, { deviceId: "aipc" }, NOW + 365_000, fourth.rateState, fourth.activityState);
   assert.equal(cursorOf(fifth), 0);
+});
+
+/** 仿照 Token Monitor 0.109：外壳行留空子对象，periods.* 与 history.daily[i] 各占一行。 */
+function splitLikeTokenMonitor(hub: any): { name: string; part: string; value: string }[] {
+  const rows = [{ name: "[]", part: "[]", value: JSON.stringify({ ...hub, devices: {} }) }];
+  for (const [id, device] of Object.entries<any>(hub.devices)) {
+    const name = JSON.stringify(["devices", id]);
+    const shell = { ...device, periods: {}, history: { ...device.history, daily: [] } };
+    rows.push({ name, part: "[]", value: JSON.stringify(shell) });
+    for (const [key, period] of Object.entries(device.periods ?? {})) {
+      rows.push({ name, part: JSON.stringify(["periods", key]), value: JSON.stringify(period) });
+    }
+    (device.history?.daily ?? []).forEach((day: unknown, index: number) => {
+      rows.push({ name, part: JSON.stringify(["history", "daily", index]), value: JSON.stringify(day) });
+    });
+  }
+  rows.push({ name: JSON.stringify(["fixedRanges", "aipc"]), part: "[]", value: "{}" });
+  return rows.reverse();
+}
+
+test("rebuildHubRecords restores the original hub from split records", async () => {
+  const hub = await loadHub();
+  assert.deepEqual(rebuildHubRecords(splitLikeTokenMonitor(hub)), { ...(hub as object), fixedRanges: { aipc: {} } });
+});
+
+test("rebuildHubRecords skips prototype keys and broken rows", () => {
+  const rebuilt = rebuildHubRecords([
+    { name: "[]", part: "[]", value: '{"devices":{}}' },
+    { name: '["__proto__"]', part: '["polluted"]', value: "true" },
+    { name: '["devices","x"]', part: "[]", value: "{not json" },
+  ]);
+  assert.deepEqual(rebuilt, { devices: {} });
+  assert.equal(({} as Record<string, unknown>).polluted, undefined);
+});
+
+test("reader prefers hub-devices.sqlite (Token Monitor 0.109+) over the old JSON", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "tm-sqlite-"));
+  const db = new DatabaseSync(path.join(dir, "hub-devices.sqlite"));
+  db.exec("CREATE TABLE hub_records(name TEXT NOT NULL, part TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(name, part))");
+  const insert = db.prepare("INSERT INTO hub_records VALUES (?, ?, ?)");
+  for (const row of splitLikeTokenMonitor(await loadHub())) insert.run(row.name, row.part, row.value);
+  db.close();
+  await writeFile(path.join(dir, "hub-devices.json"), JSON.stringify({ devices: {} }));
+  await writeFile(path.join(dir, "settings.json"), JSON.stringify({ deviceId: "aipc" }));
+  const snapshot = createTokenMonitorReader({ dir, now: () => NOW }).poll();
+  assert.equal(snapshot.available, true);
+  assert.equal(snapshot.tools[0]?.id, "codex");
+  assert.equal(snapshot.tools[0]?.fiveHourPercent, 82);
+});
+
+test("reader reports unavailable when hub-devices.sqlite is unreadable", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "tm-badsqlite-"));
+  await writeFile(path.join(dir, "hub-devices.sqlite"), "not a database");
+  await writeFile(path.join(dir, "hub-devices.json"), await readFile(FIXTURE_URL));
+  const snapshot = createTokenMonitorReader({ dir, now: () => NOW }).poll();
+  assert.equal(snapshot.available, false);
 });
