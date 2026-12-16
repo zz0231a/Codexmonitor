@@ -51,8 +51,9 @@ $LogDir = Join-Path $BridgeDir 'logs'
 [void](New-Item -ItemType Directory -Path $LogDir -Force)
 # 每次启动保留独立日志，避免覆盖历史故障记录。
 $LogStamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+# 读 Token Monitor 的 SQLite 用到 node:sqlite，Node 22 会为它写一行实验功能提示；屏蔽掉，保持错误日志“空即正常”。
 Start-Process -FilePath $NodeExe `
-  -ArgumentList "--import tsx `"$MainTs`" --config `"$ConfigPath`"" `
+  -ArgumentList "--disable-warning=ExperimentalWarning --import tsx `"$MainTs`" --config `"$ConfigPath`"" `
   -WorkingDirectory $BridgeDir `
   -WindowStyle Hidden `
   -RedirectStandardOutput (Join-Path $LogDir "bridge-$LogStamp.out.log") `

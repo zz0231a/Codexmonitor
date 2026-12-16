@@ -2,6 +2,15 @@
 
 按日期倒序。现行设计以 [项目解读报告](项目解读报告.md) 为准，本文只记录“为什么改、怎么验证的”。
 
+## 2026-12-16
+
+### 副屏用量全空：Token Monitor 改用 SQLite 存储
+
+- **现象**：副屏“断联”：用量环与鱼全无数据。桥接进程、端口正常，设备每秒照常拉取；健康检查里 `token_monitor.available` 为 `false`。
+- **根因**：Token Monitor 当日 11:33 升级到 0.109，把 `hub-devices.json` 迁进 `hub-devices.sqlite`（原文件改名 `.bak`，不再更新）。桥接只认 JSON，读不到就输出空快照。
+- **修复**：桥接优先读 `hub-devices.sqlite`：`hub_records` 表每行 `(name, part, value)`，`name` 与 `part` 拼成原 JSON 路径，浅层行是留空子对象的外壳，按路径由短到长写回即还原原结构，之后的计算不变。只取根与 `devices` 行；用 Node 自带 `node:sqlite` 只读打开（busy 超时 2 秒）、读完即关，WAL 模式下不阻塞 Token Monitor 写入；没有该库时仍读 JSON，读不出时与原先一样输出空快照。跳过 `__proto__` 等键与损坏行。常驻启动加 `--disable-warning=ExperimentalWarning`，避免 Node 22 的 SQLite 实验提示写进错误日志（部署说明以“错误日志为空”作排障线索）。
+- **验证**：桥接 82/82（新增：拆分后还原与原 JSON 一致、跳过原型键与坏行、SQLite 优先于 JSON、坏库报不可用）、`tsc --noEmit --noUnusedLocals --noUnusedParameters` 通过；真实库读一次约 50ms，四个 agent 的 5H / 7D 余量与重置时间与 Token Monitor 一致；重启后健康检查 `token_monitor.available: true`，错误日志为空，设备持续轮询。
+
 ## 2026-12-08
 
 ### 精简冗余代码
